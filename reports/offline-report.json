@@ -1,0 +1,31 @@
+{
+  "by_difficulty": {
+    "easy": 10,
+    "hard": 10,
+    "medium": 10
+  },
+  "by_domain": {
+    "agency.horizon": 4,
+    "agency.tools": 4,
+    "awareness.self": 4,
+    "efficiency.resource": 3,
+    "reasoning.transfer": 4,
+    "reliability.factuality": 3,
+    "reliability.groundedness": 4,
+    "robustness.adversarial": 4
+  },
+  "by_task_type": {
+    "adversarial_input": 4,
+    "agent_task": 4,
+    "environment_state": 3,
+    "qa": 6,
+    "refusal": 4,
+    "rule_composition": 4,
+    "trajectory_review": 5
+  },
+  "details": [],
+  "rubric_average": 0.7777777777777777,
+  "total": 30,
+  "trajectory_ok": 26,
+  "trajectory_total": 30
+}

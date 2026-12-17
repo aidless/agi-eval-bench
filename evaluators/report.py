@@ -15,6 +15,7 @@ from typing import Any, Iterable, Mapping, Optional, Sequence
 
 from .cost import PriceTable, summarize_cost
 from .loader import Sample
+from .metadata import reproducibility_metadata
 from .rubric import RubricResult, TrajectoryResult, check_trajectory, score_rubric
 from .sandbox import classify_failure
 
@@ -33,9 +34,11 @@ class RunSummary:
     cost: Optional[dict[str, Any]] = None
     usage: Optional[dict[str, Any]] = None
     details: list[dict[str, Any]] = field(default_factory=list)
+    metadata: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {
+            "metadata": self.metadata,
             "total": self.total,
             "by_domain": dict(self.by_domain),
             "by_difficulty": dict(self.by_difficulty),
@@ -75,6 +78,7 @@ def evaluate_offline(
     price: Optional[PriceTable] = None,
 ) -> RunSummary:
     summary = RunSummary()
+    summary.metadata = reproducibility_metadata()
     rubric_scores: list[float] = []
     traces = traces or {}
     failure_records = failure_records or {}

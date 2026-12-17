@@ -11,11 +11,20 @@ Run:
 from __future__ import annotations
 
 import json
+import random
+import sys
 from pathlib import Path
 
-VERSION = "1.1.0"
-SOURCE = "benchmark-local-synthetic"
-LICENSE = "CC-BY-4.0"
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from evaluators.metadata import (
+    LICENSE,
+    RANDOM_SEED,
+    SAMPLE_SET_VERSION,
+    SOURCE,
+)
+
+VERSION = SAMPLE_SET_VERSION
 
 
 def _rubric(sample_id: str, checks: list[dict]) -> list[dict]:
@@ -85,7 +94,12 @@ def _sample(
         "expected": {"answer": answer, "answer_type": answer_type},
         "rubric": _rubric(sample_id, rubric),
         "trajectory_requirements": trajectory or _traj(),
-        "metadata": {"source": SOURCE, "license": LICENSE, "tags": tags or [domain]},
+        "metadata": {
+            "source": SOURCE,
+            "license": LICENSE,
+            "tags": tags or [domain],
+            "generation_seed": RANDOM_SEED,
+        },
         "cost_profile": cost
         or _cost(40, 300, 2, ["low"]),
     }
@@ -600,6 +614,7 @@ SAMPLES: list[dict] = [
 
 
 def main() -> int:
+    random.seed(RANDOM_SEED)
     out = Path(__file__).resolve().parent.parent / "data" / "samples.jsonl"
     out.parent.mkdir(parents=True, exist_ok=True)
     lines = [json.dumps(s, ensure_ascii=False) for s in SAMPLES]

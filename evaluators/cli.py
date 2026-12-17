@@ -15,6 +15,7 @@ from pathlib import Path
 from .audit import audit_dataset
 from .demo import DEMO_PRICE, build_demo_outputs
 from .loader import load_jsonl
+from .metadata import reproducibility_metadata
 from .registry import load_registry
 from .report import evaluate_offline, write_json_report
 
@@ -58,6 +59,7 @@ def main() -> int:
         "samples": len(samples),
         "registry_records": len(registry),
         "report": args.out.name,
+        "metadata": reproducibility_metadata(),
         "summary": summary.to_dict(),
     }
     if args.audit_out is not None:

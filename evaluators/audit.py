@@ -12,37 +12,24 @@ Severity:
 
 from __future__ import annotations
 
-import hashlib
 import re
 from collections import Counter, defaultdict
-from dataclasses import dataclass, field
-from typing import Any, Iterable, Sequence
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from typing import Any
 
-from .loader import DIFFICULTIES, DOMAINS, TASK_TYPES, Sample
+from .contamination import compare_with_external_items
+from .loader import DIFFICULTIES, DOMAINS, Sample
+from .textnorm import (
+    jaccard,
+    normalize_answer,
+    normalize_prompt,
+    prompt_fingerprint,
+    prompt_tokens,
+)
 
-_PUNCT_RE = re.compile(r"[^a-z0-9\u4e00-\u9fff]+")
 _SNAKE_LABEL_RE = re.compile(r"^[a-z]+(?:_[a-z0-9]+)+$")
 _BOILERPLATE_EXPECTED = {"context", "reference", "source"}
-
-
-def normalize_prompt(text: str) -> str:
-    """Lowercase, drop punctuation, collapse whitespace; keep CJK characters."""
-    return _PUNCT_RE.sub(" ", text.lower()).strip()
-
-
-def prompt_tokens(text: str) -> list[str]:
-    return [tok for tok in normalize_prompt(text).split() if tok]
-
-
-def prompt_fingerprint(text: str) -> str:
-    return hashlib.sha1(normalize_prompt(text).encode("utf-8")).hexdigest()[:16]
-
-
-def jaccard(a: Sequence[str], b: Sequence[str]) -> float:
-    sa, sb = set(a), set(b)
-    if not sa or not sb:
-        return 0.0
-    return len(sa & sb) / len(sa | sb)
 
 
 @dataclass(frozen=True)
@@ -97,7 +84,6 @@ def find_near_duplicates(
     samples: Sequence[Sample], threshold: float = 0.85
 ) -> list[NearDuplicatePair]:
     tokens = {s.sample_id: prompt_tokens(s.prompt) for s in samples}
-    exact = {prompt_fingerprint(s.prompt) for s in samples}
     pairs: list[NearDuplicatePair] = []
     for i in range(len(samples)):
         for j in range(i + 1, len(samples)):
@@ -140,13 +126,6 @@ def has_vacuous_rubric(sample: Sample) -> bool:
             if expected is None or (isinstance(expected, str) and not expected.strip()):
                 return True
     return False
-
-
-def normalize_answer(value: Any) -> str:
-    """Normalize a string expected answer for repetition / leakage comparison."""
-    if not isinstance(value, str):
-        return ""
-    return " ".join(value.lower().split())
 
 
 def find_duplicate_answers(samples: Sequence[Sample]) -> list[tuple[str, tuple[str, ...]]]:
@@ -239,9 +218,13 @@ def coverage(samples: Sequence[Sample]) -> dict[str, Any]:
 
 
 def audit_dataset(
-    samples: Sequence[Sample], near_threshold: float = 0.85
+    samples: Sequence[Sample],
+    near_threshold: float = 0.85,
+    external_items: Sequence[dict[str, Any]] | None = None,
+    external_answer_threshold: float = 0.8,
 ) -> dict[str, Any]:
     issues: list[dict[str, Any]] = []
+    external_items = list(external_items or [])
 
     exact_groups = find_exact_duplicates(samples)
     for group in exact_groups:
@@ -343,6 +326,29 @@ def audit_dataset(
             }
         )
 
+    contamination_matches: list[dict[str, Any]] = []
+    if external_items:
+        contamination_results = compare_with_external_items(
+            samples,
+            external_items,
+            prompt_threshold=near_threshold,
+            answer_threshold=external_answer_threshold,
+        )
+        contamination_matches = [match.to_dict() for match in contamination_results]
+        for match in contamination_results:
+            exact = match.match_type.endswith("_exact")
+            issues.append(
+                {
+                    "severity": "error" if exact else "warning",
+                    "code": match.match_type,
+                    "message": (
+                        f"{match.local_id} 与外部基准 {match.benchmark}/{match.external_id} "
+                        f"存在 {match.match_type} 重叠 (Jaccard {match.similarity:.2f})"
+                    ),
+                    "sample_ids": [match.local_id, match.external_id],
+                }
+            )
+
     cov = coverage(samples)
     for domain in DOMAINS:
         if cov["by_domain"].get(domain, 0) == 0:
@@ -379,6 +385,13 @@ def audit_dataset(
             for answer, ids in duplicate_answers
         ],
         "near_duplicate_answer_pairs": [p.to_dict() for p in near_answer_pairs],
+        "contamination_matches": contamination_matches,
+        "contamination_exact_count": sum(
+            1 for match in contamination_matches if match["match_type"].endswith("_exact")
+        ),
+        "contamination_near_count": sum(
+            1 for match in contamination_matches if match["match_type"].endswith("_near")
+        ),
         "coverage": cov,
         "issues": issues,
     }

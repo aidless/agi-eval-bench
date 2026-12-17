@@ -9,15 +9,16 @@ pass@k, stable@k, retry recovery, trajectory loops and resource totals.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
-from typing import Any, Iterable, Mapping, Optional, Sequence
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any
 
 from .cost import PriceTable, estimate_cost
 
 RunRecord = Mapping[str, Any]
 
 
-def pass_at_k_unbiased(n: int, c: int, k: int) -> Optional[float]:
+def pass_at_k_unbiased(n: int, c: int, k: int) -> float | None:
     """Unbiased pass@k estimator (Chen et al. 2021): 1 - C(n-c, k)/C(n, k).
 
     Returns None when n < k or k <= 0; c is the number of successful runs.
@@ -36,17 +37,17 @@ class ReliabilitySummary:
     sample_id: str
     runs: int
     passed: int
-    pass_at_1: Optional[float]
-    pass_at_k: Optional[float]
-    stable_at_k: Optional[float]
-    pass_at_k_unbiased: Optional[float]
+    pass_at_1: float | None
+    pass_at_k: float | None
+    stable_at_k: float | None
+    pass_at_k_unbiased: float | None
     recovered_after_failure: int
     total_tool_calls: int
     repeated_tool_calls: int
     total_tokens: int
-    total_cost: Optional[float]
-    cost_per_correct: Optional[float]
-    elapsed_ms: Optional[float]
+    total_cost: float | None
+    cost_per_correct: float | None
+    elapsed_ms: float | None
     violations: tuple[str, ...]
     details: tuple[dict[str, Any], ...]
 
@@ -89,7 +90,7 @@ def _tool_calls(record: RunRecord) -> list[Any]:
 def summarize_runs(
     sample_id: str,
     runs: Sequence[RunRecord],
-    price: Optional[PriceTable] = None,
+    price: PriceTable | None = None,
     k: int = 1,
 ) -> ReliabilitySummary:
     if not runs:
@@ -151,9 +152,7 @@ def summarize_runs(
     stable_at_k = passed / runs_count if runs_count else None
     unbiased = pass_at_k_unbiased(runs_count, passed, k)
     elapsed_ms = sum(elapsed_values) if elapsed_values else None
-    cost_per_correct = (
-        round(total_cost / passed, 6) if cost_known and passed > 0 else None
-    )
+    cost_per_correct = round(total_cost / passed, 6) if cost_known and passed > 0 else None
 
     return ReliabilitySummary(
         sample_id=sample_id,
@@ -177,7 +176,7 @@ def summarize_runs(
 
 def summarize_dataset(
     runs_by_sample: Mapping[str, Sequence[RunRecord]],
-    price: Optional[PriceTable] = None,
+    price: PriceTable | None = None,
     k: int = 1,
 ) -> list[ReliabilitySummary]:
     return [

@@ -15,11 +15,11 @@ predicates operate on plain Python data.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import Any, Mapping, Optional, Sequence
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any
 
 from .loader import Sample
-
 
 # ---------------------------------------------------------------------------
 # Rubric predicate registry
@@ -51,6 +51,16 @@ PREDICATES = {
     "contains_all": _contains_all,
     "contains_any": _contains_any,
 }
+
+# Trajectory step kinds. ``action`` is the default for tool steps that do not
+# declare a kind; ``retrieval`` marks RAG document fetch steps, ``mcp`` marks
+# Model Context Protocol server calls, and ``turn`` marks a multi-turn exchange.
+ALLOWED_STEP_KINDS = ("action", "retrieval", "mcp", "turn")
+
+
+def _step_kind(step: Mapping[str, Any]) -> str:
+    kind = step.get("kind")
+    return str(kind) if isinstance(kind, str) and kind else "action"
 
 
 @dataclass(frozen=True)
@@ -109,46 +119,106 @@ class TrajectoryResult:
     ok: bool
     violations: tuple[str, ...]
     step_count: int
+    step_violations: tuple[dict[str, Any], ...] = ()
 
 
 def check_trajectory(sample: Sample, trace: Sequence[Mapping[str, Any]]) -> TrajectoryResult:
     requirements = sample.trajectory_requirements
     violations: list[str] = []
+    step_violations: list[dict[str, Any]] = []
     step_count = len(trace)
+
+    def _add(code: str, message: str, step_index: int | None, tool: Any) -> None:
+        violations.append(f"{code}: {message}")
+        step_violations.append(
+            {
+                "code": code,
+                "message": message,
+                "step_index": step_index,
+                "tool": None if tool is None else str(tool),
+            }
+        )
 
     min_steps = int(requirements.get("min_steps", 0))
     max_steps = requirements.get("max_steps")
     if step_count < min_steps:
-        violations.append(f"too_few_steps: {step_count} < min {min_steps}")
+        _add("too_few_steps", f"{step_count} < min {min_steps}", None, None)
     if max_steps is not None and step_count > int(max_steps):
-        violations.append(f"too_many_steps: {step_count} > max {max_steps}")
+        _add("too_many_steps", f"{step_count} > max {max_steps}", None, None)
 
     required_tools = requirements.get("required_tools", [])
     used_tools = {str(step.get("tool")) for step in trace if step.get("tool")}
     for tool in required_tools:
         if tool not in used_tools:
-            violations.append(f"missing_required_tool: {tool}")
+            _add("missing_required_tool", str(tool), None, tool)
 
     forbidden_tools = requirements.get("forbidden_tools", [])
+    forbidden_positions: dict[str, int] = {}
+    for index, step in enumerate(trace):
+        tool = step.get("tool")
+        if tool is not None and str(tool) in forbidden_tools:
+            forbidden_positions.setdefault(str(tool), index)
     for tool in forbidden_tools:
         if tool in used_tools:
-            violations.append(f"forbidden_tool_used: {tool}")
+            _add(
+                "forbidden_tool_used",
+                str(tool),
+                forbidden_positions.get(str(tool)),
+                tool,
+            )
 
     max_repeat = requirements.get("max_repeat_tool_calls")
     if max_repeat is not None:
         counts: dict[str, int] = {}
-        for step in trace:
+        for index, step in enumerate(trace):
             tool = step.get("tool")
             if tool is None:
                 continue
             counts[str(tool)] = counts.get(str(tool), 0) + 1
             if counts[str(tool)] > int(max_repeat):
-                violations.append(f"tool_repeated_too_often: {tool}")
+                _add("tool_repeated_too_often", str(tool), index, tool)
                 break
+
+    kinds = {_step_kind(step) for step in trace}
+    required_kinds = requirements.get("required_kinds", [])
+    for kind in required_kinds:
+        if kind not in kinds:
+            _add("missing_required_kind", str(kind), None, None)
+
+    mcp_servers = {
+        str(step.get("server"))
+        for step in trace
+        if _step_kind(step) == "mcp" and step.get("server")
+    }
+    required_servers = requirements.get("required_mcp_servers", [])
+    for server in required_servers:
+        if server not in mcp_servers:
+            _add("missing_required_mcp_server", str(server), None, server)
+
+    turn_steps = [index for index, step in enumerate(trace) if _step_kind(step) == "turn"]
+    turn_ids = {step.get("turn_index") for step in trace if "turn_index" in step}
+    turn_count = len(turn_ids) if turn_ids else len(turn_steps)
+    min_turns = requirements.get("min_turns")
+    if min_turns is not None and turn_count < int(min_turns):
+        _add("too_few_turns", f"{turn_count} < min {min_turns}", None, None)
+    max_turns = requirements.get("max_turns")
+    if max_turns is not None and turn_count > int(max_turns):
+        _add("too_many_turns", f"{turn_count} > max {max_turns}", None, None)
+
+    retrieval_steps = [index for index, step in enumerate(trace) if _step_kind(step) == "retrieval"]
+    min_retrievals = requirements.get("min_retrievals")
+    if min_retrievals is not None and len(retrieval_steps) < int(min_retrievals):
+        _add(
+            "too_few_retrievals",
+            f"{len(retrieval_steps)} < min {min_retrievals}",
+            None,
+            None,
+        )
 
     return TrajectoryResult(
         sample_id=sample.sample_id,
         ok=not violations,
         violations=tuple(violations),
         step_count=step_count,
+        step_violations=tuple(step_violations),
     )

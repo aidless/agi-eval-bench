@@ -17,12 +17,12 @@ def test_evaluate_offline_produces_summary() -> None:
     answers = {sample.sample_id: "quartz feldspar reference source" for sample in samples}
     traces = {sample.sample_id: [{"tool": "search"}] for sample in samples}
     summary = evaluate_offline(samples, answers, traces)
-    assert summary.total == 57
+    assert summary.total == 65
     assert summary.by_domain
     assert summary.by_difficulty
     assert summary.by_task_type
     assert summary.trajectory_total >= 0
-    assert len(summary.details) == 57
+    assert len(summary.details) == 65
 
 
 def test_write_json_report_roundtrip(tmp_path: Path) -> None:
@@ -35,7 +35,7 @@ def test_write_json_report_roundtrip(tmp_path: Path) -> None:
     import json
 
     payload = json.loads(report_path.read_text(encoding="utf-8"))
-    assert payload["total"] == 57
+    assert payload["total"] == 65
     assert "by_domain" in payload
 
 
@@ -108,8 +108,16 @@ def test_report_records_model_version_and_code_revision() -> None:
 def test_cost_summary_attached_only_with_price() -> None:
     samples = load_jsonl(DATA)[:2]
     runs = {
-        samples[0].sample_id: {"passed": True, "input_tokens": 1_000_000, "output_tokens": 1_000_000},
-        samples[1].sample_id: {"passed": False, "input_tokens": 1_000_000, "output_tokens": 1_000_000},
+        samples[0].sample_id: {
+            "passed": True,
+            "input_tokens": 1_000_000,
+            "output_tokens": 1_000_000,
+        },
+        samples[1].sample_id: {
+            "passed": False,
+            "input_tokens": 1_000_000,
+            "output_tokens": 1_000_000,
+        },
     }
     no_price = evaluate_offline(samples, {}, runs=runs)
     assert no_price.cost is None

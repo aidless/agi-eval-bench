@@ -6,7 +6,6 @@ import json
 from pathlib import Path
 
 import pytest
-
 from evaluators.loader import load_jsonl, sample_by_id
 
 DATA = Path(__file__).resolve().parent.parent / "data" / "samples.jsonl"
@@ -14,7 +13,7 @@ DATA = Path(__file__).resolve().parent.parent / "data" / "samples.jsonl"
 
 def test_samples_load_with_unique_ids() -> None:
     samples = load_jsonl(DATA)
-    assert len(samples) == 57
+    assert len(samples) == 65
     ids = [sample.sample_id for sample in samples]
     assert len(set(ids)) == len(ids)
 
@@ -33,15 +32,24 @@ def test_every_sample_has_required_metadata() -> None:
         assert sample.metadata["license"]
         assert sample.expected["answer"]
         assert sample.expected["answer_type"] in {
-            "exact_match", "rubric", "trajectory", "environment_state"
+            "exact_match",
+            "rubric",
+            "trajectory",
+            "environment_state",
         }
 
 
 def test_duplicate_id_rejected(tmp_path: Path) -> None:
     row = {
-        "id": "DUP-1", "version": "1.0.0", "domain": "agency.tools",
-        "task_type": "qa", "difficulty": "easy", "prompt": "p", "context": [],
-        "resources": [], "expected": {"answer": "x", "answer_type": "exact_match"},
+        "id": "DUP-1",
+        "version": "1.0.0",
+        "domain": "agency.tools",
+        "task_type": "qa",
+        "difficulty": "easy",
+        "prompt": "p",
+        "context": [],
+        "resources": [],
+        "expected": {"answer": "x", "answer_type": "exact_match"},
         "rubric": [{"id": "r1", "weight": 1.0, "evidence": "e"}],
         "trajectory_requirements": {"min_steps": 0, "max_steps": 2},
         "metadata": {"source": "test", "license": "CC-BY-4.0"},
@@ -54,9 +62,15 @@ def test_duplicate_id_rejected(tmp_path: Path) -> None:
 
 def test_invalid_domain_rejected(tmp_path: Path) -> None:
     row = {
-        "id": "BAD-1", "version": "1.0.0", "domain": "unknown.domain",
-        "task_type": "qa", "difficulty": "easy", "prompt": "p", "context": [],
-        "resources": [], "expected": {"answer": "x", "answer_type": "exact_match"},
+        "id": "BAD-1",
+        "version": "1.0.0",
+        "domain": "unknown.domain",
+        "task_type": "qa",
+        "difficulty": "easy",
+        "prompt": "p",
+        "context": [],
+        "resources": [],
+        "expected": {"answer": "x", "answer_type": "exact_match"},
         "rubric": [{"id": "r1", "weight": 1.0, "evidence": "e"}],
         "trajectory_requirements": {"min_steps": 0, "max_steps": 2},
         "metadata": {"source": "test", "license": "CC-BY-4.0"},

@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
-
 from evaluators.registry import by_family, load_registry
 
 REGISTRY = Path(__file__).resolve().parent.parent / "registry" / "external_benchmarks.jsonl"

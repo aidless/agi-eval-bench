@@ -119,12 +119,14 @@ def has_vacuous_rubric(sample: Sample) -> bool:
     for check in sample.rubric:
         predicate = check.get("predicate", "exact_match")
         expected = check.get("expected")
-        if predicate in {"contains_all", "contains_any"}:
-            if not isinstance(expected, list) or not expected:
-                return True
-        elif predicate == "exact_match":
-            if expected is None or (isinstance(expected, str) and not expected.strip()):
-                return True
+        if (
+            predicate in {"contains_all", "contains_any"}
+            and (not isinstance(expected, list) or not expected)
+        ) or (
+            predicate == "exact_match"
+            and (expected is None or (isinstance(expected, str) and not expected.strip()))
+        ):
+            return True
     return False
 
 
@@ -140,11 +142,7 @@ def find_duplicate_answers(samples: Sequence[Sample]) -> list[tuple[str, tuple[s
         answer = normalize_answer(sample.expected.get("answer"))
         if len(answer) >= 2:
             groups[answer].append(sample.sample_id)
-    return [
-        (answer, tuple(ids))
-        for answer, ids in groups.items()
-        if len(ids) > 1
-    ]
+    return [(answer, tuple(ids)) for answer, ids in groups.items() if len(ids) > 1]
 
 
 def find_near_duplicate_answers(
@@ -196,6 +194,34 @@ def invalid_held_out_flag(sample: Sample) -> bool:
     return not isinstance(sample.metadata["held_out"], bool)
 
 
+def domain_balance(samples: Sequence[Sample], ratio_threshold: float = 5.0) -> dict[str, Any]:
+    """Deterministic domain distribution summary.
+
+    Reports per-domain counts, the max/min ratio, the mean count and domains
+    below half the mean. ``balanced`` is False when the present-domain ratio
+    exceeds ``ratio_threshold``; empty domains are reported separately as
+    coverage gaps rather than balance warnings.
+    """
+    by_domain = Counter(s.domain for s in samples)
+    present = [count for count in by_domain.values() if count > 0]
+    min_count = min(present) if present else 0
+    max_count = max(present) if present else 0
+    mean_count = sum(present) / len(present) if present else 0.0
+    ratio = round(max_count / min_count, 3) if min_count > 0 else None
+    underrepresented = sorted(
+        domain for domain, count in by_domain.items() if count < mean_count * 0.5
+    )
+    return {
+        "counts": dict(sorted(by_domain.items())),
+        "min": min_count,
+        "max": max_count,
+        "mean": round(mean_count, 3),
+        "ratio": ratio,
+        "underrepresented": underrepresented,
+        "balanced": ratio is None or ratio <= ratio_threshold,
+    }
+
+
 def coverage(samples: Sequence[Sample]) -> dict[str, Any]:
     by_domain = Counter(s.domain for s in samples)
     by_difficulty = Counter(s.difficulty for s in samples)
@@ -211,9 +237,8 @@ def coverage(samples: Sequence[Sample]) -> dict[str, Any]:
         "with_context": sum(1 for s in samples if s.context),
         "held_out_flagged": sum(1 for s in samples if s.metadata.get("held_out") is True),
         "agent_task_count": sum(1 for s in samples if s.task_type == "agent_task"),
-        "rubric_weight_total": round(
-            sum(float(c["weight"]) for s in samples for c in s.rubric), 3
-        ),
+        "rubric_weight_total": round(sum(float(c["weight"]) for s in samples for c in s.rubric), 3),
+        "balance": domain_balance(samples),
     }
 
 
@@ -371,6 +396,20 @@ def audit_dataset(
                 }
             )
 
+    balance = cov["balance"]
+    if not balance["balanced"]:
+        issues.append(
+            {
+                "severity": "warning",
+                "code": "domain_imbalance",
+                "message": (
+                    f"领域分布失衡: max/min 比例 {balance['ratio']} 超过阈值; "
+                    f"偏少领域: {', '.join(balance['underrepresented']) or '无'}"
+                ),
+                "sample_ids": [],
+            }
+        )
+
     errors = [i for i in issues if i["severity"] == "error"]
     warnings = [i for i in issues if i["severity"] == "warning"]
     return {
@@ -381,8 +420,7 @@ def audit_dataset(
         "exact_duplicate_groups": [g.to_dict() for g in exact_groups],
         "near_duplicate_pairs": [p.to_dict() for p in near_pairs],
         "duplicate_answer_groups": [
-            {"answer": answer, "sample_ids": list(ids)}
-            for answer, ids in duplicate_answers
+            {"answer": answer, "sample_ids": list(ids)} for answer, ids in duplicate_answers
         ],
         "near_duplicate_answer_pairs": [p.to_dict() for p in near_answer_pairs],
         "contamination_matches": contamination_matches,

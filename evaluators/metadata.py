@@ -8,7 +8,12 @@ specific sample set and code revision without relying on network access.
 
 from __future__ import annotations
 
-from typing import Any, Optional
+import hashlib
+import json
+from collections.abc import Sequence
+from typing import Any
+
+from .loader import Sample
 
 # Evaluation code version; keep in sync with ``pyproject.toml``.
 APP_VERSION = "0.1.0"
@@ -26,8 +31,8 @@ RANDOM_SEED = 20261217
 
 
 def reproducibility_metadata(
-    model_version: Optional[str] = None,
-    vcs_commit: Optional[str] = None,
+    model_version: str | None = None,
+    vcs_commit: str | None = None,
 ) -> dict[str, Any]:
     """Return the version/seed block attached to offline reports.
 
@@ -45,3 +50,39 @@ def reproducibility_metadata(
         "model_version": model_version,
         "vcs_commit": vcs_commit,
     }
+
+
+def sample_fingerprint(sample: Sample) -> str:
+    """Stable SHA-256 prefix for one sample, based on its substantive fields.
+
+    The fingerprint excludes runtime-only metadata and the raw record copy so
+    two serialized copies of the same sample hash identically.
+    """
+    payload = {
+        "id": sample.sample_id,
+        "version": sample.version,
+        "domain": sample.domain,
+        "task_type": sample.task_type,
+        "difficulty": sample.difficulty,
+        "prompt": sample.prompt,
+        "context": sample.context,
+        "expected": sample.expected,
+        "rubric": sample.rubric,
+        "trajectory_requirements": sample.trajectory_requirements,
+        "cost_profile": sample.cost_profile,
+    }
+    encoded = json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()[:16]
+
+
+def dataset_fingerprint(samples: Sequence[Sample]) -> str:
+    """Order-independent dataset hash over per-sample fingerprints.
+
+    Sorting by sample id makes the digest independent of file order, so a
+    report can record which exact sample set produced a result without relying
+    on a network lookup or a VCS scan.
+    """
+    digest = hashlib.sha256()
+    for sample in sorted(samples, key=lambda item: item.sample_id):
+        digest.update(sample_fingerprint(sample).encode("utf-8"))
+    return digest.hexdigest()[:16]

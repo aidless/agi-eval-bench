@@ -9,14 +9,21 @@ does not fetch restricted benchmark questions or redistribute them.
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Any, Iterable, Optional
+from typing import Any
 
 from .registry import load_registry  # noqa: F401  # re-exported for adapter callers
 
 ALLOWED_FAMILIES = {
-    "knowledge-qa", "science-qa", "math-qa", "code-generation",
-    "agent-task", "factuality", "long-context", "rag",
+    "knowledge-qa",
+    "science-qa",
+    "math-qa",
+    "code-generation",
+    "agent-task",
+    "factuality",
+    "long-context",
+    "rag",
 }
 
 FAMILY_TO_DOMAIN = {
@@ -99,13 +106,15 @@ def external_item_to_sample(
     rubric = record.get("rubric")
     if not isinstance(rubric, list) or not rubric:
         predicate = "exact_match" if answer_type == "exact_match" else "contains_all"
-        rubric = [{
-            "id": f"{item_id}-R1",
-            "weight": 1.0,
-            "predicate": predicate,
-            "expected": answer,
-            "evidence": "Adapter-generated rubric derived from the external record answer.",
-        }]
+        rubric = [
+            {
+                "id": f"{item_id}-R1",
+                "weight": 1.0,
+                "predicate": predicate,
+                "expected": answer,
+                "evidence": "Adapter-generated rubric derived from the external record answer.",
+            }
+        ]
 
     trajectory = record.get("trajectory_requirements") or {}
     trajectory = {
@@ -152,4 +161,6 @@ def load_external_jsonl(path: Path | str) -> list[dict[str, Any]]:
     source = Path(path)
     if not source.exists():
         raise FileNotFoundError(source)
-    return [json.loads(line) for line in source.read_text(encoding="utf-8").splitlines() if line.strip()]
+    return [
+        json.loads(line) for line in source.read_text(encoding="utf-8").splitlines() if line.strip()
+    ]

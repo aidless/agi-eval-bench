@@ -14,7 +14,7 @@ from evaluators.audit import (
     normalize_prompt,
     prompt_fingerprint,
 )
-from evaluators.loader import load_jsonl
+from evaluators.loader import DOMAINS, load_jsonl
 
 DATA = Path(__file__).resolve().parent.parent / "data" / "samples.jsonl"
 
@@ -59,8 +59,7 @@ def _row(
         ],
         "trajectory_requirements": trajectory or {"min_steps": 0, "max_steps": 2},
         "metadata": base_metadata,
-        "cost_profile": cost_profile
-        or {"min_tokens": 10, "max_tokens": 100, "max_tool_calls": 2},
+        "cost_profile": cost_profile or {"min_tokens": 10, "max_tokens": 100, "max_tool_calls": 2},
     }
 
 
@@ -166,8 +165,16 @@ def test_duplicate_expected_answer_flagged(tmp_path: Path) -> None:
 
 def test_near_duplicate_answer_detected(tmp_path: Path) -> None:
     rows = [
-        _row("NA-1", "first distinct validation question", answer="fetch extract validate record field"),
-        _row("NA-2", "second distinct validation question", answer="fetch extract validate record value"),
+        _row(
+            "NA-1",
+            "first distinct validation question",
+            answer="fetch extract validate record field",
+        ),
+        _row(
+            "NA-2",
+            "second distinct validation question",
+            answer="fetch extract validate record value",
+        ),
     ]
     samples = load_jsonl(_write(tmp_path, rows))
     pairs = find_near_duplicate_answers(samples, threshold=0.6)
@@ -229,3 +236,13 @@ def test_vacuous_rubric_flagged(tmp_path: Path) -> None:
     samples = load_jsonl(_write(tmp_path, rows))
     audit = audit_dataset(samples)
     assert any(i["code"] == "vacuous_rubric" for i in audit["issues"])
+
+
+def test_committed_dataset_domain_balance_is_reported() -> None:
+    samples = load_jsonl(DATA)
+    audit = audit_dataset(samples)
+    balance = audit["coverage"]["balance"]
+    assert set(balance["counts"]) == set(DOMAINS)
+    assert balance["balanced"] is True
+    assert balance["ratio"] is not None
+    assert balance["min"] >= 1

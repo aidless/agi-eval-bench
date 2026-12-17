@@ -7,8 +7,9 @@ only; it does not download media, inspect pixels, or call a vision model.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import Any, Iterable
+from typing import Any
 
 ALLOWED_MODALITIES = {"text", "image", "audio", "video", "document"}
 ALLOWED_MEDIA_ROLES = {"input", "reference", "expected", "context"}
@@ -62,4 +63,8 @@ def validate_multimodal_resources(resources: Iterable[dict[str, Any]]) -> list[M
 
 
 def sample_modalities(resources: list[dict[str, Any]]) -> set[str]:
-    return {record["modality"] for record in resources if isinstance(record, dict) and "modality" in record}
+    return {
+        record["modality"]
+        for record in resources
+        if isinstance(record, dict) and "modality" in record
+    }

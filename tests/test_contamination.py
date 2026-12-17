@@ -6,7 +6,6 @@ import json
 from pathlib import Path
 
 import pytest
-
 from evaluators.adapters import load_external_jsonl
 from evaluators.audit import audit_dataset
 from evaluators.contamination import compare_with_external_items
@@ -56,9 +55,7 @@ def _write(tmp_path: Path, rows: list[dict]) -> Path:
 def test_exact_prompt_and_answer_overlap_flagged(tmp_path: Path) -> None:
     prompt = "Jan has 5 apples and buys 3 more. How many?"
     samples = load_jsonl(_write(tmp_path, [_row("S-1", prompt, answer="8")]))
-    external = [
-        {"id": "GSM-1", "benchmark": "gsm8k", "question": prompt, "answer": "8"}
-    ]
+    external = [{"id": "GSM-1", "benchmark": "gsm8k", "question": prompt, "answer": "8"}]
 
     matches = compare_with_external_items(samples, external)
     match_types = {match.match_type for match in matches}
@@ -75,7 +72,9 @@ def test_exact_prompt_and_answer_overlap_flagged(tmp_path: Path) -> None:
 
 def test_near_prompt_and_answer_overlap_are_warnings(tmp_path: Path) -> None:
     local_prompt = "the quick brown fox jumps over the lazy dog while children play outside"
-    external_prompt = "the quick brown fox jumps over the lazy dog while children play outside garden"
+    external_prompt = (
+        "the quick brown fox jumps over the lazy dog while children play outside garden"
+    )
     samples = load_jsonl(
         _write(
             tmp_path,
@@ -95,9 +94,7 @@ def test_near_prompt_and_answer_overlap_are_warnings(tmp_path: Path) -> None:
     assert audit["contamination_exact_count"] == 0
     assert audit["contamination_near_count"] == 2
     assert audit["error_count"] == 0
-    warning_codes = {
-        issue["code"] for issue in audit["issues"] if issue["severity"] == "warning"
-    }
+    warning_codes = {issue["code"] for issue in audit["issues"] if issue["severity"] == "warning"}
     assert "external_prompt_near" in warning_codes
     assert "external_answer_near" in warning_codes
 

@@ -9,8 +9,9 @@ turns accuracy into a cost-aware frontier metric for model comparison.
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Mapping, Sequence
+from typing import Any
 
 
 @dataclass(frozen=True)
@@ -50,9 +51,7 @@ def cost_per_correct(total_cost: float, passed: int) -> float | None:
     return total_cost / passed
 
 
-def summarize_cost(
-    runs: Sequence[Mapping[str, Any]], price: PriceTable
-) -> dict[str, Any]:
+def summarize_cost(runs: Sequence[Mapping[str, Any]], price: PriceTable) -> dict[str, Any]:
     """Aggregate cost across runs: total cost, per-run mean, cost-per-correct."""
     costs = [estimate_cost(run, price) for run in runs]
     total_cost = sum(costs)

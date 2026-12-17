@@ -8,7 +8,8 @@ These outputs are wiring fixtures only; they are never evaluation evidence.
 
 from __future__ import annotations
 
-from typing import Any, Sequence
+from collections.abc import Sequence
+from typing import Any
 
 from .cost import PriceTable
 from .loader import Sample
@@ -33,9 +34,7 @@ def build_demo_outputs(
 
     for sample in samples:
         expected = sample.expected.get("answer")
-        answers[sample.sample_id] = (
-            expected if isinstance(expected, (str, dict, list)) else ""
-        )
+        answers[sample.sample_id] = expected if isinstance(expected, (str, dict, list)) else ""
 
         requirements = sample.trajectory_requirements
         tools = list(requirements.get("required_tools", []))

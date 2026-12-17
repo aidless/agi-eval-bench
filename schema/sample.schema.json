@@ -52,7 +52,12 @@
         "max_steps": {"type": ["integer", "null"]},
         "required_tools": {"type": "array", "items": {"type": "string"}},
         "forbidden_tools": {"type": "array", "items": {"type": "string"}},
-        "max_repeat_tool_calls": {"type": ["integer", "null"]}
+        "max_repeat_tool_calls": {"type": ["integer", "null"]},
+        "required_kinds": {"type": "array", "items": {"type": "string"}},
+        "required_mcp_servers": {"type": "array", "items": {"type": "string"}},
+        "min_turns": {"type": "integer", "minimum": 0},
+        "max_turns": {"type": "integer", "minimum": 0},
+        "min_retrievals": {"type": "integer", "minimum": 0}
       }
     },
     "metadata": {

@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Iterable, Optional
+from typing import Any
 
 DOMAINS = {
     "reasoning.transfer",
@@ -71,8 +72,12 @@ def _validate_sample(item: Any, index: int) -> Sample:
     sample_id = _require_string(item, "id", index)
     version = _require_string(item, "version", index)
     domain = _validate_enum(_require_string(item, "domain", index), DOMAINS, "domain", index)
-    task_type = _validate_enum(_require_string(item, "task_type", index), TASK_TYPES, "task_type", index)
-    difficulty = _validate_enum(_require_string(item, "difficulty", index), DIFFICULTIES, "difficulty", index)
+    task_type = _validate_enum(
+        _require_string(item, "task_type", index), TASK_TYPES, "task_type", index
+    )
+    difficulty = _validate_enum(
+        _require_string(item, "difficulty", index), DIFFICULTIES, "difficulty", index
+    )
     prompt = _require_string(item, "prompt", index)
 
     context = item.get("context", [])
@@ -105,6 +110,24 @@ def _validate_sample(item: Any, index: int) -> Sample:
     for step_key in ("min_steps", "max_steps"):
         if not isinstance(trajectory.get(step_key), int) or trajectory[step_key] < 0:
             raise ValueError(f"sample {index}: `{step_key}` must be a non-negative integer")
+    list_keys = (
+        "required_tools",
+        "forbidden_tools",
+        "required_kinds",
+        "required_mcp_servers",
+    )
+    for list_key in list_keys:
+        if list_key in trajectory and (
+            not isinstance(trajectory[list_key], list)
+            or any(not isinstance(value, str) for value in trajectory[list_key])
+        ):
+            raise ValueError(f"sample {index}: `{list_key}` must be a list of strings")
+    int_keys = ("min_turns", "max_turns", "min_retrievals")
+    for int_key in int_keys:
+        if int_key in trajectory and (
+            not isinstance(trajectory[int_key], int) or trajectory[int_key] < 0
+        ):
+            raise ValueError(f"sample {index}: `{int_key}` must be a non-negative integer")
 
     metadata = item.get("metadata")
     if not isinstance(metadata, dict) or "source" not in metadata or "license" not in metadata:
@@ -123,10 +146,20 @@ def _validate_sample(item: Any, index: int) -> Sample:
             raise ValueError(f"sample {index}: `estimated_cost_tiers` must be a list")
 
     return Sample(
-        sample_id=sample_id, version=version, domain=domain, task_type=task_type,
-        difficulty=difficulty, prompt=prompt, context=context, resources=resources,
-        expected=expected, rubric=rubric, trajectory_requirements=trajectory,
-        metadata=metadata, cost_profile=cost_profile, raw=item,
+        sample_id=sample_id,
+        version=version,
+        domain=domain,
+        task_type=task_type,
+        difficulty=difficulty,
+        prompt=prompt,
+        context=context,
+        resources=resources,
+        expected=expected,
+        rubric=rubric,
+        trajectory_requirements=trajectory,
+        metadata=metadata,
+        cost_profile=cost_profile,
+        raw=item,
     )
 
 
@@ -146,5 +179,5 @@ def load_jsonl(path: Path) -> list[Sample]:
     return samples
 
 
-def sample_by_id(samples: Iterable[Sample], sample_id: str) -> Optional[Sample]:
+def sample_by_id(samples: Iterable[Sample], sample_id: str) -> Sample | None:
     return next((sample for sample in samples if sample.sample_id == sample_id), None)

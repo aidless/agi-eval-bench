@@ -13,9 +13,9 @@
 
 ## 3. 数据规模与样本结构
 
-- **57 条**离线 JSONL 样本（`data/samples.jsonl`，由 `scripts/build_samples.py` 可复现生成）。
-- 覆盖 8 个领域；难度 easy / medium / hard 各 19 条。
-- 答案类型分布：rubric 39、environment_state 7、trajectory 6、exact_match 5。
+- **60 条**离线 JSONL 样本（`data/samples.jsonl`，由 `scripts/build_samples.py` 可复现生成）。
+- 覆盖 8 个领域；难度 easy 19、medium 21、hard 20。
+- 答案类型分布：rubric 42、environment_state 7、trajectory 6、exact_match 5。
 - 每条样本包含：`prompt`、`context`、`resources`、`expected`、`rubric`、`trajectory_requirements`、`metadata`、`cost_profile`。
 - 外部基准注册表只保存来源、许可、评分口径和风险标签，不复制受限基准的原始题目。
 
@@ -52,7 +52,7 @@
 
 **离线 demo 口径（桩输出，非真实模型）**
 
-57 次运行全部通过：总成本 0.021368，每元正确成本 0.000375；平均输入 357.018 token、平均输出 178.509 token、平均工具调用 0.719 次。
+demo 的成本、token 与工具调用数字是占位桩夹具，随样本集变化，不作为评测证据；接入真实模型输出后，以本地离线运行记录为准。
 
 **为什么用 cost-per-correct**
 
@@ -95,7 +95,7 @@ Review / trajectory 类任务的指令中允许出现标签词（例如 grounded
 
 **现状**
 
-57 条真实样本审计结果：error = 0，warning = 0。
+60 条本地样本审计结果：error = 0，warning = 0（离线本地运行）。
 
 **为什么要做**
 
@@ -110,7 +110,7 @@ Review / trajectory 类任务的指令中允许出现标签词（例如 grounded
 
 ## 6. 测试与质量门禁
 
-- **77 项 pytest**，覆盖 loader、registry、rubric、轨迹、报告、CLI 端到端、审计、外部污染比对、可靠性、成本、适配器、基准读取器、接口契约与可复现元数据；`tests/fixtures/external_benchmark_items.jsonl` 提供小型合成外部副本样例，覆盖精确重叠、近重复重叠与无关记录。
+- **122 项 pytest**，覆盖 loader、registry、rubric、grading、轨迹、报告、CLI 端到端、审计、外部污染比对、可靠性、成本、沙箱边界、多模态夹具、schema 一致性、适配器、基准读取器、接口契约与可复现元数据；`tests/fixtures/external_benchmark_items.jsonl` 提供小型合成外部副本样例，覆盖精确重叠、近重复重叠与无关记录。
 - CI 流程：安装包 → pytest → 离线报告 smoke → 审计报告 smoke。
 - 样本构建脚本可复现：重新生成的 `samples.jsonl` 与已提交版本逐字节一致。
 - 可复现元数据（`evaluators/metadata.py`）：报告与 CLI 输出记录代码版本、样本集版本、来源、许可证、固定随机种子，以及可选的外部模型版本和代码提交号；每条样本的 metadata 也写入生成种子，便于把结果回溯到具体样本集、模型和代码修订。

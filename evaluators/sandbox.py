@@ -14,6 +14,17 @@ from typing import Any, Protocol
 
 ALLOWED_SANDBOX_STATES = {"queued", "running", "passed", "failed", "timeout", "unexecuted"}
 ALLOWED_EXECUTION_MODES = {"local-process", "container", "microvm", "remote-isolated"}
+
+# Explicit offline boundary for the stub runner. The stub performs no
+# subprocess, shell, network or filesystem mutation; real isolation
+# (timeout, memory, filesystem, network policy) must be enforced by the
+# registered runner adapter, not by this contract module.
+SANDBOX_BOUNDARY_NOTES = (
+    "The offline stub runs no subprocess, shell command, network call or filesystem mutation.",
+    "Timeout, memory, filesystem isolation and network policy are enforced by the runner adapter,",
+    "not by this module.",
+    "CodeTask.network_enabled defaults to False; enabling it needs a controlled network policy.",
+)
 FAILURE_CATEGORIES = {
     "none",
     "syntax_error",
@@ -89,7 +100,7 @@ class StubCodeSandboxRunner:
             filesystem_isolated=True,
             supports_timeout=True,
             supports_memory_limit=True,
-            notes=("No subprocess, network access, or filesystem mutation in stub mode."),
+            notes=SANDBOX_BOUNDARY_NOTES,
         )
 
     def _check_task(self, task: CodeTask) -> None:
@@ -97,7 +108,9 @@ class StubCodeSandboxRunner:
         if task.language not in self.capabilities.languages:
             raise ValueError(f"runner does not support language: {task.language!r}")
         if task.network_enabled and not self.capabilities.network_isolated:
-            raise ValueError("network-enabled task requires a runner that permits controlled networking")
+            raise ValueError(
+                "network-enabled task requires a runner that permits controlled networking"
+            )
         if not self.capabilities.filesystem_isolated:
             raise ValueError("offline runner skeleton must use an isolated filesystem contract")
 
@@ -116,7 +129,6 @@ class StubCodeSandboxRunner:
             metadata={"runner": self.mode, "capabilities": self.capabilities.__dict__},
             failure_category="unexecuted",
         )
-
 
 
 def classify_failure(state: str, stderr: str = "", metadata: dict[str, Any] | None = None) -> str:
@@ -143,7 +155,7 @@ def classify_failure(state: str, stderr: str = "", metadata: dict[str, Any] | No
         return "environment_missing"
     if "syntaxerror" in lowered or "parse error" in lowered:
         return "syntax_error"
-    if "assertionerror" in lowered or "assert" in lowered and "failed" in lowered:
+    if "assertionerror" in lowered or ("assert" in lowered and "failed" in lowered):
         return "assertion_failure"
     if state == "failed":
         return "runtime_error"

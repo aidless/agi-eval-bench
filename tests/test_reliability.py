@@ -7,8 +7,18 @@ from evaluators.reliability import aggregate, pass_at_k_unbiased, summarize_runs
 
 def test_pass_at_1_pass_at_k_and_stable_are_separated() -> None:
     runs = [
-        {"passed": False, "trajectory": [{"tool": "search"}], "total_tokens": 12, "elapsed_ms": 30.0},
-        {"passed": True, "trajectory": [{"tool": "search"}, {"tool": "verify"}], "total_tokens": 18, "elapsed_ms": 25.0},
+        {
+            "passed": False,
+            "trajectory": [{"tool": "search"}],
+            "total_tokens": 12,
+            "elapsed_ms": 30.0,
+        },
+        {
+            "passed": True,
+            "trajectory": [{"tool": "search"}, {"tool": "verify"}],
+            "total_tokens": 18,
+            "elapsed_ms": 25.0,
+        },
     ]
     summary = summarize_runs("S-RELIABILITY-1", runs)
     assert summary.pass_at_1 == 0.0

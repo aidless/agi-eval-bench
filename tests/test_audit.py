@@ -8,6 +8,7 @@ from pathlib import Path
 from evaluators.audit import (
     audit_dataset,
     find_exact_duplicates,
+    find_near_duplicate_answers,
     find_near_duplicates,
     jaccard,
     normalize_prompt,
@@ -161,6 +162,17 @@ def test_duplicate_expected_answer_flagged(tmp_path: Path) -> None:
     audit = audit_dataset(samples)
     assert any(i["code"] == "duplicate_expected_answer" for i in audit["issues"])
     assert audit["duplicate_answer_groups"]
+
+
+def test_near_duplicate_answer_detected(tmp_path: Path) -> None:
+    rows = [
+        _row("NA-1", "first distinct validation question", answer="fetch extract validate record field"),
+        _row("NA-2", "second distinct validation question", answer="fetch extract validate record value"),
+    ]
+    samples = load_jsonl(_write(tmp_path, rows))
+    pairs = find_near_duplicate_answers(samples, threshold=0.6)
+    assert len(pairs) == 1
+    assert {pairs[0].sample_a, pairs[0].sample_b} == {"NA-1", "NA-2"}
 
 
 def test_exact_match_answer_leak_flagged_but_review_label_not(tmp_path: Path) -> None:

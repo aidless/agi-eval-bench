@@ -26,9 +26,17 @@ def test_metadata_block_has_expected_keys_and_types() -> None:
         "source": "benchmark-local-synthetic",
         "license": "CC-BY-4.0",
         "seed": RANDOM_SEED,
+        "model_version": None,
+        "vcs_commit": None,
     }
     assert isinstance(meta["seed"], int)
     assert RANDOM_SEED >= 0
+
+
+def test_metadata_records_model_version_and_code_revision() -> None:
+    meta = reproducibility_metadata(model_version="demo-model-1", vcs_commit="abc1234")
+    assert meta["model_version"] == "demo-model-1"
+    assert meta["vcs_commit"] == "abc1234"
 
 
 def test_app_version_matches_pyproject() -> None:

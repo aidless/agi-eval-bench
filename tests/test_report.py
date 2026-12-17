@@ -78,6 +78,33 @@ def test_failure_categories_are_counted_with_share() -> None:
     assert len(failed) == 2
 
 
+def test_report_groups_failures_for_attribution() -> None:
+    samples = load_jsonl(DATA)[:2]
+    failures = {
+        samples[0].sample_id: {"state": "timeout", "stderr": "", "metadata": {}},
+        samples[1].sample_id: {"state": "passed", "stderr": "", "metadata": {}},
+    }
+    summary = evaluate_offline(samples, {}, failure_records=failures)
+
+    attribution = summary.attribution
+    assert attribution["failure_by_domain"][samples[0].domain] == 1
+    assert attribution["failure_by_task_type"][samples[0].task_type] == 1
+    assert attribution["failure_by_difficulty"][samples[0].difficulty] == 1
+    assert summary.details[0]["trajectory_violations"] == []
+
+
+def test_report_records_model_version_and_code_revision() -> None:
+    samples = load_jsonl(DATA)[:2]
+    summary = evaluate_offline(
+        samples,
+        {},
+        model_version="demo-model-1",
+        vcs_commit="abc1234",
+    )
+    assert summary.metadata["model_version"] == "demo-model-1"
+    assert summary.metadata["vcs_commit"] == "abc1234"
+
+
 def test_cost_summary_attached_only_with_price() -> None:
     samples = load_jsonl(DATA)[:2]
     runs = {

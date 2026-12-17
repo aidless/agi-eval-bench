@@ -37,6 +37,16 @@ def parse_args() -> argparse.Namespace:
         help="Use deterministic offline stub outputs to demonstrate rubric, trajectory, "
         "failure-category and cost summaries without a real model.",
     )
+    parser.add_argument(
+        "--model-version",
+        default=None,
+        help="Identifier for the evaluated model; recorded in report metadata.",
+    )
+    parser.add_argument(
+        "--vcs-commit",
+        default=None,
+        help="Code revision (VCS commit) recorded in report metadata.",
+    )
     return parser.parse_args()
 
 
@@ -49,17 +59,32 @@ def main() -> int:
     if args.demo:
         answers, traces, failures, runs = build_demo_outputs(samples)
         summary = evaluate_offline(
-            samples, answers, traces, failures, runs, DEMO_PRICE
+            samples,
+            answers,
+            traces,
+            failures,
+            runs,
+            DEMO_PRICE,
+            model_version=args.model_version,
+            vcs_commit=args.vcs_commit,
         )
     else:
         answers = {sample.sample_id: "" for sample in samples}
-        summary = evaluate_offline(samples, answers)
+        summary = evaluate_offline(
+            samples,
+            answers,
+            model_version=args.model_version,
+            vcs_commit=args.vcs_commit,
+        )
     write_json_report(summary, args.out)
     payload = {
         "samples": len(samples),
         "registry_records": len(registry),
         "report": args.out.name,
-        "metadata": reproducibility_metadata(),
+        "metadata": reproducibility_metadata(
+            model_version=args.model_version,
+            vcs_commit=args.vcs_commit,
+        ),
         "summary": summary.to_dict(),
     }
     if args.audit_out is not None:
@@ -76,6 +101,7 @@ def main() -> int:
             "warning_count": audit["warning_count"],
             "exact_duplicate_groups": len(audit["exact_duplicate_groups"]),
             "near_duplicate_pairs": len(audit["near_duplicate_pairs"]),
+            "near_duplicate_answer_pairs": len(audit["near_duplicate_answer_pairs"]),
         }
     print(json.dumps(payload, ensure_ascii=False, indent=2))
     return 0

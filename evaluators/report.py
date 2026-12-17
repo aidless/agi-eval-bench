@@ -8,7 +8,7 @@ plug real outputs in before scoring. Cost aggregation reuses :mod:`evaluators.co
 from __future__ import annotations
 
 import json
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Optional, Sequence
@@ -35,6 +35,7 @@ class RunSummary:
     usage: Optional[dict[str, Any]] = None
     details: list[dict[str, Any]] = field(default_factory=list)
     metadata: dict[str, Any] = field(default_factory=dict)
+    attribution: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -51,6 +52,7 @@ class RunSummary:
             "cost": self.cost,
             "usage": self.usage,
             "details": self.details,
+            "attribution": self.attribution,
         }
 
 
@@ -76,9 +78,14 @@ def evaluate_offline(
     failure_records: Optional[Mapping[str, Mapping[str, Any]]] = None,
     runs: Optional[Mapping[str, Mapping[str, Any]]] = None,
     price: Optional[PriceTable] = None,
+    model_version: Optional[str] = None,
+    vcs_commit: Optional[str] = None,
 ) -> RunSummary:
     summary = RunSummary()
-    summary.metadata = reproducibility_metadata()
+    summary.metadata = reproducibility_metadata(
+        model_version=model_version,
+        vcs_commit=vcs_commit,
+    )
     rubric_scores: list[float] = []
     traces = traces or {}
     failure_records = failure_records or {}
@@ -122,6 +129,7 @@ def evaluate_offline(
             "task_type": sample.task_type,
             "rubric_score": rubric_result.score if rubric_result else None,
             "trajectory_ok": trajectory_result.ok if trajectory_result else None,
+            "trajectory_violations": list(trajectory_result.violations) if trajectory_result else [],
             "failure_category": failure_category,
         }
         if run_record is not None:
@@ -145,6 +153,24 @@ def evaluate_offline(
         summary.usage = _usage_summary(run_list)
         if price is not None:
             summary.cost = summarize_cost(run_list, price)
+
+    failure_by_domain: dict[str, int] = defaultdict(int)
+    failure_by_task_type: dict[str, int] = defaultdict(int)
+    failure_by_difficulty: dict[str, int] = defaultdict(int)
+    trajectory_violations: Counter[str] = Counter()
+    for detail in summary.details:
+        if detail["failure_category"] != "none":
+            failure_by_domain[detail["domain"]] += 1
+            failure_by_task_type[detail["task_type"]] += 1
+            failure_by_difficulty[detail["difficulty"]] += 1
+        for violation in detail["trajectory_violations"]:
+            trajectory_violations[violation] += 1
+    summary.attribution = {
+        "failure_by_domain": dict(sorted(failure_by_domain.items())),
+        "failure_by_task_type": dict(sorted(failure_by_task_type.items())),
+        "failure_by_difficulty": dict(sorted(failure_by_difficulty.items())),
+        "trajectory_violations": dict(sorted(trajectory_violations.items())),
+    }
 
     return summary
 

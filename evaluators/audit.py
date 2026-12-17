@@ -168,6 +168,33 @@ def find_duplicate_answers(samples: Sequence[Sample]) -> list[tuple[str, tuple[s
     ]
 
 
+def find_near_duplicate_answers(
+    samples: Sequence[Sample], threshold: float = 0.8
+) -> list[NearDuplicatePair]:
+    """Token-overlap pairs of expected answers that are not exact duplicates.
+
+    Near-identical answers across different prompts can indicate template
+    reuse or label memorization; the warning keeps the signal separate from
+    exact duplicate answer groups.
+    """
+    rows: list[tuple[str, list[str]]] = []
+    for sample in samples:
+        answer_tokens = normalize_answer(sample.expected.get("answer")).split()
+        if len(answer_tokens) >= 2:
+            rows.append((sample.sample_id, answer_tokens))
+
+    pairs: list[NearDuplicatePair] = []
+    for i in range(len(rows)):
+        for j in range(i + 1, len(rows)):
+            id_a, tokens_a = rows[i]
+            id_b, tokens_b = rows[j]
+            sim = jaccard(tokens_a, tokens_b)
+            if sim >= threshold:
+                pairs.append(NearDuplicatePair(id_a, id_b, sim))
+    pairs.sort(key=lambda p: p.similarity, reverse=True)
+    return pairs
+
+
 def answer_leaks_in_prompt(sample: Sample) -> bool:
     """True when an exact-match answer appears verbatim in its own prompt.
 
@@ -294,6 +321,17 @@ def audit_dataset(
                 }
             )
 
+    near_answer_pairs = find_near_duplicate_answers(samples)
+    for pair in near_answer_pairs:
+        issues.append(
+            {
+                "severity": "warning",
+                "code": "near_duplicate_answer",
+                "message": f"近重复 expected 答案: {pair.sample_a} ~ {pair.sample_b} (Jaccard {pair.similarity:.2f})",
+                "sample_ids": [pair.sample_a, pair.sample_b],
+            }
+        )
+
     duplicate_answers = find_duplicate_answers(samples)
     for answer, ids in duplicate_answers:
         issues.append(
@@ -340,6 +378,7 @@ def audit_dataset(
             {"answer": answer, "sample_ids": list(ids)}
             for answer, ids in duplicate_answers
         ],
+        "near_duplicate_answer_pairs": [p.to_dict() for p in near_answer_pairs],
         "coverage": cov,
         "issues": issues,
     }

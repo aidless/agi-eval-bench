@@ -1,0 +1,66 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/), and the project tracks
+semantic versioning.
+
+## [0.1.0] - 2026-12-17
+
+First offline baseline release. All evaluation logic is deterministic, runs
+locally, uses no LLM judge and makes no network calls.
+
+### Added — P0: baseline integrity and lint/CI
+
+- Ruff lint and format configuration in `pyproject.toml` (Python 3.10,
+  line length 100), with per-file ignores for intentional Chinese audit
+  messages, builder inline definitions and CJK test inputs.
+- Split GitHub Actions CI into a `lint` job (`ruff check`, `ruff format
+  --check`) and the existing `test` job.
+- Direct unit tests for `normalize_text`, `normalize_number`,
+  `canonicalize_list` and the `textnorm` prompt/answer/token/fingerprint
+  helpers.
+- Dataset and per-sample SHA-256 fingerprints in `evaluators/metadata.py`;
+  report metadata records the order-independent dataset fingerprint.
+- Builder determinism test: regenerated `data/samples.jsonl` must match the
+  committed file byte-for-byte; sample ids are unique, version/seed/source/
+  license match the metadata constants, and the fingerprint changes when a
+  sample changes.
+
+### Added — P1: scoring, repeated runs, attribution, thresholds and pricing
+
+- `evaluators/grading.py`: offline `exact_match` scalar grading and
+  `environment_state` field-level state comparison, dispatched by answer type.
+- `evaluators/runs.py`: repeated-run record grouping and local JSONL loader.
+- Trajectory result carries step-level violation details (`code`, `message`,
+  `step_index`, `tool`) alongside the existing string violations.
+- Report wires grading into sample details, records an `answer_score` /
+  `answer_pass`, aggregates answer attribution, and writes a reliability block
+  from repeated-run records.
+- CLI accepts `--runs` (repeated-run JSONL), input/output/blended price flags,
+  prompt/answer thresholds and `--k`; price falls back to unset outside demo
+  mode.
+
+### Added — P2: RAG/MCP/multi-turn traces, multimodal fixture, boundaries, balance
+
+- Trajectory requirements support `required_kinds`, `required_mcp_servers`,
+  `min_turns`, `max_turns` and `min_retrievals`; step kinds are `action`,
+  `retrieval`, `mcp`, `turn`.
+- Builder samples cover a RAG retrieval trace, an MCP server call trace and a
+  two-turn multi-turn trace.
+- Offline multimodal descriptor fixture (`tests/fixtures/media_resources.jsonl`)
+  and `docs/multimodal-fixtures.md`: descriptors only, no media bytes shipped.
+- Explicit offline sandbox boundary notes on the stub runner; contamination
+  comparison boundary documented (token-overlap heuristics, metadata-only
+  registry, no restricted benchmark copies).
+- Domain balance summary in the audit: per-domain counts, min/max ratio, mean,
+  underrepresented domains and a severe-imbalance warning.
+
+### Added — P3: project governance, documentation, schema consistency
+
+- `LICENSE` (MIT code; sample data CC-BY-4.0 per record metadata).
+- `CONTRIBUTING.md`, `CHANGELOG.md`, and GitHub issue templates.
+- README architecture walkthrough, run/CLI reference, and explicit limitations
+  (demo stub outputs, no online scores/team/adoption figures, offline-only).
+- Schema–loader consistency test keeping schema enums in lock step with loader
+  constants; schema documents the new trajectory requirement fields.
+- Contamination extension notes recorded for future offline similarity hooks.

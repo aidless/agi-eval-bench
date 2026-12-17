@@ -16,3 +16,37 @@ include = ["evaluators*", "transforms*"]
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "-q"
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+src = ["evaluators", "transforms", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # pyflakes
+    "I",   # import sorting
+    "UP",  # pyupgrade
+    "SIM", # flake8-simplify
+    "RUF", # ruff-specific rules
+]
+# TRY004 (TypeError vs ValueError) is intentionally left out: this codebase
+# raises ValueError for invalid record shapes, which callers catch as a
+# validation error rather than a programming type error.
+ignore = ["TRY004"]
+
+[tool.ruff.lint.per-file-ignores]
+# CJK test strings intentionally use fullwidth punctuation as normalization input.
+"tests/*" = ["RUF001"]
+# Audit messages are user-facing Chinese labels; fullwidth punctuation and
+# message line length are intentional there, not an ambiguous lookalike.
+"evaluators/audit.py" = ["RUF001", "E501"]
+# The sample builder packs long inline sample definitions; line length there
+# is kept for readability of the sample table.
+"scripts/*" = ["E501"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"

@@ -8,10 +8,27 @@ pass@k, stable@k, retry recovery, trajectory loops and resource totals.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Mapping, Optional, Sequence
 
+from .cost import PriceTable, estimate_cost
+
 RunRecord = Mapping[str, Any]
+
+
+def pass_at_k_unbiased(n: int, c: int, k: int) -> Optional[float]:
+    """Unbiased pass@k estimator (Chen et al. 2021): 1 - C(n-c, k)/C(n, k).
+
+    Returns None when n < k or k <= 0; c is the number of successful runs.
+    """
+    if k <= 0 or n < k:
+        return None
+    if c <= 0:
+        return 0.0
+    if c >= n:
+        return 1.0
+    return 1.0 - math.comb(n - c, k) / math.comb(n, k)
 
 
 @dataclass(frozen=True)
@@ -22,10 +39,13 @@ class ReliabilitySummary:
     pass_at_1: Optional[float]
     pass_at_k: Optional[float]
     stable_at_k: Optional[float]
+    pass_at_k_unbiased: Optional[float]
     recovered_after_failure: int
     total_tool_calls: int
     repeated_tool_calls: int
     total_tokens: int
+    total_cost: Optional[float]
+    cost_per_correct: Optional[float]
     elapsed_ms: Optional[float]
     violations: tuple[str, ...]
     details: tuple[dict[str, Any], ...]
@@ -38,10 +58,13 @@ class ReliabilitySummary:
             "pass_at_1": self.pass_at_1,
             "pass_at_k": self.pass_at_k,
             "stable_at_k": self.stable_at_k,
+            "pass_at_k_unbiased": self.pass_at_k_unbiased,
             "recovered_after_failure": self.recovered_after_failure,
             "total_tool_calls": self.total_tool_calls,
             "repeated_tool_calls": self.repeated_tool_calls,
             "total_tokens": self.total_tokens,
+            "total_cost": self.total_cost,
+            "cost_per_correct": self.cost_per_correct,
             "elapsed_ms": self.elapsed_ms,
             "violations": list(self.violations),
             "details": list(self.details),
@@ -63,7 +86,12 @@ def _tool_calls(record: RunRecord) -> list[Any]:
     return [step for step in trace if isinstance(step, Mapping) and step.get("tool")]
 
 
-def summarize_runs(sample_id: str, runs: Sequence[RunRecord]) -> ReliabilitySummary:
+def summarize_runs(
+    sample_id: str,
+    runs: Sequence[RunRecord],
+    price: Optional[PriceTable] = None,
+    k: int = 1,
+) -> ReliabilitySummary:
     if not runs:
         raise ValueError(f"no runs recorded for {sample_id}")
 
@@ -72,6 +100,8 @@ def summarize_runs(sample_id: str, runs: Sequence[RunRecord]) -> ReliabilitySumm
     tool_calls = 0
     repeated = 0
     total_tokens = 0
+    total_cost = 0.0
+    cost_known = price is not None
     elapsed_values: list[float] = []
     violations: list[str] = []
     details: list[dict[str, Any]] = []
@@ -92,6 +122,8 @@ def summarize_runs(sample_id: str, runs: Sequence[RunRecord]) -> ReliabilitySumm
 
         token_count = int(_numeric(record, "total_tokens"))
         total_tokens += token_count
+        if price is not None:
+            total_cost += estimate_cost(record, price)
         elapsed = record.get("elapsed_ms")
         if elapsed is not None:
             elapsed_values.append(_numeric(record, "elapsed_ms"))
@@ -107,6 +139,7 @@ def summarize_runs(sample_id: str, runs: Sequence[RunRecord]) -> ReliabilitySumm
                 "tool_calls": len(trace_tools),
                 "repeated_tool_calls": sample_repeated,
                 "total_tokens": token_count,
+                "cost": round(estimate_cost(record, price), 6) if price is not None else None,
                 "elapsed_ms": elapsed,
             }
         )
@@ -116,7 +149,11 @@ def summarize_runs(sample_id: str, runs: Sequence[RunRecord]) -> ReliabilitySumm
     pass_at_1 = float(passed_flags[0]) if passed_flags else None
     pass_at_k = 1.0 if passed > 0 else 0.0
     stable_at_k = passed / runs_count if runs_count else None
+    unbiased = pass_at_k_unbiased(runs_count, passed, k)
     elapsed_ms = sum(elapsed_values) if elapsed_values else None
+    cost_per_correct = (
+        round(total_cost / passed, 6) if cost_known and passed > 0 else None
+    )
 
     return ReliabilitySummary(
         sample_id=sample_id,
@@ -125,25 +162,37 @@ def summarize_runs(sample_id: str, runs: Sequence[RunRecord]) -> ReliabilitySumm
         pass_at_1=pass_at_1,
         pass_at_k=pass_at_k,
         stable_at_k=stable_at_k,
+        pass_at_k_unbiased=unbiased,
         recovered_after_failure=recovered,
         total_tool_calls=tool_calls,
         repeated_tool_calls=repeated,
         total_tokens=total_tokens,
+        total_cost=round(total_cost, 6) if cost_known else None,
+        cost_per_correct=cost_per_correct,
         elapsed_ms=elapsed_ms,
         violations=tuple(dict.fromkeys(violations)),
         details=tuple(details),
     )
 
 
-def summarize_dataset(runs_by_sample: Mapping[str, Sequence[RunRecord]]) -> list[ReliabilitySummary]:
-    return [summarize_runs(sample_id, list(runs)) for sample_id, runs in runs_by_sample.items()]
+def summarize_dataset(
+    runs_by_sample: Mapping[str, Sequence[RunRecord]],
+    price: Optional[PriceTable] = None,
+    k: int = 1,
+) -> list[ReliabilitySummary]:
+    return [
+        summarize_runs(sample_id, list(runs), price=price, k=k)
+        for sample_id, runs in runs_by_sample.items()
+    ]
 
 
 def aggregate(summaries: Iterable[ReliabilitySummary]) -> dict[str, Any]:
     rows = list(summaries)
     if not rows:
         return {"samples": 0}
-    totals = [row.passed for row in rows]
+    total_cost = sum(row.total_cost or 0.0 for row in rows)
+    total_passed = sum(row.passed for row in rows)
+    cost_known = any(row.total_cost is not None for row in rows)
     return {
         "samples": len(rows),
         "runs": sum(row.runs for row in rows),
@@ -154,6 +203,10 @@ def aggregate(summaries: Iterable[ReliabilitySummary]) -> dict[str, Any]:
         "total_tool_calls": sum(row.total_tool_calls for row in rows),
         "repeated_tool_calls": sum(row.repeated_tool_calls for row in rows),
         "total_tokens": sum(row.total_tokens for row in rows),
+        "total_cost": round(total_cost, 6) if cost_known else None,
+        "cost_per_correct": (
+            round(total_cost / total_passed, 6) if cost_known and total_passed > 0 else None
+        ),
         "elapsed_ms": sum(row.elapsed_ms or 0.0 for row in rows),
         "by_sample": [row.to_dict() for row in rows],
     }

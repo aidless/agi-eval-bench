@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from evaluators.cost import PriceTable
+from evaluators.demo import DEMO_PRICE, build_demo_outputs
 from evaluators.loader import load_jsonl
 from evaluators.report import evaluate_offline, write_json_report
 
@@ -15,12 +17,12 @@ def test_evaluate_offline_produces_summary() -> None:
     answers = {sample.sample_id: "quartz feldspar reference source" for sample in samples}
     traces = {sample.sample_id: [{"tool": "search"}] for sample in samples}
     summary = evaluate_offline(samples, answers, traces)
-    assert summary.total == 30
+    assert summary.total == 57
     assert summary.by_domain
     assert summary.by_difficulty
     assert summary.by_task_type
     assert summary.trajectory_total >= 0
-    assert len(summary.details) == 30
+    assert len(summary.details) == 57
 
 
 def test_write_json_report_roundtrip(tmp_path: Path) -> None:
@@ -33,5 +35,61 @@ def test_write_json_report_roundtrip(tmp_path: Path) -> None:
     import json
 
     payload = json.loads(report_path.read_text(encoding="utf-8"))
-    assert payload["total"] == 30
+    assert payload["total"] == 57
     assert "by_domain" in payload
+
+
+def test_demo_outputs_produce_nonzero_scores_and_cost() -> None:
+    samples = load_jsonl(DATA)
+    answers, traces, failures, runs = build_demo_outputs(samples)
+    summary = evaluate_offline(samples, answers, traces, failures, runs, DEMO_PRICE)
+
+    assert summary.rubric_average is not None and summary.rubric_average > 0
+    assert summary.trajectory_total > 0
+    assert summary.trajectory_ok > 0
+    assert summary.cost is not None
+    assert summary.cost["passed"] == summary.total
+    assert summary.cost["cost_per_correct"] is not None
+    assert summary.usage is not None
+    assert summary.usage["mean_tool_calls"] >= 0
+    # Demo records all pass, so no failure category is recorded.
+    assert summary.failure_by_category == {}
+    assert summary.failure_category_share == {}
+
+
+def test_failure_categories_are_counted_with_share() -> None:
+    samples = load_jsonl(DATA)[:3]
+    answers = {sample.sample_id: "" for sample in samples}
+    failures = {
+        samples[0].sample_id: {"state": "timeout", "stderr": "", "metadata": {}},
+        samples[1].sample_id: {
+            "state": "failed",
+            "stderr": "AssertionError: expected 1 got 2",
+            "metadata": {},
+        },
+        samples[2].sample_id: {"state": "passed", "stderr": "", "metadata": {}},
+    }
+    summary = evaluate_offline(samples, answers, failure_records=failures)
+
+    assert summary.failure_by_category["timeout"] == 1
+    assert summary.failure_by_category["assertion_failure"] == 1
+    assert summary.failure_category_share["timeout"] == round(1 / 3, 4)
+    failed = [d for d in summary.details if d["failure_category"] != "none"]
+    assert len(failed) == 2
+
+
+def test_cost_summary_attached_only_with_price() -> None:
+    samples = load_jsonl(DATA)[:2]
+    runs = {
+        samples[0].sample_id: {"passed": True, "input_tokens": 1_000_000, "output_tokens": 1_000_000},
+        samples[1].sample_id: {"passed": False, "input_tokens": 1_000_000, "output_tokens": 1_000_000},
+    }
+    no_price = evaluate_offline(samples, {}, runs=runs)
+    assert no_price.cost is None
+    assert no_price.usage is not None
+
+    price = PriceTable(input_per_million=3.0, output_per_million=15.0)
+    with_price = evaluate_offline(samples, {}, runs=runs, price=price)
+    assert with_price.cost is not None
+    assert with_price.cost["passed"] == 1
+    assert with_price.cost["cost_per_correct"] == 36.0

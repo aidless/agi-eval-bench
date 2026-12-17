@@ -23,3 +23,6 @@ jobs:
         run: pytest -q
       - name: Generate offline report (smoke)
         run: python -m evaluators.cli --out reports/offline-report.json
+
+      - name: Generate sample audit report (smoke)
+        run: python -m evaluators.cli --out reports/offline-report.json --audit-out reports/sample-audit.json

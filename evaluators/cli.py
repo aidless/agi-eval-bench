@@ -12,6 +12,8 @@ import argparse
 import json
 from pathlib import Path
 
+from .audit import audit_dataset
+from .demo import DEMO_PRICE, build_demo_outputs
 from .loader import load_jsonl
 from .registry import load_registry
 from .report import evaluate_offline, write_json_report
@@ -22,6 +24,18 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--samples", type=Path, default=Path("data/samples.jsonl"))
     parser.add_argument("--registry", type=Path, default=Path("registry/external_benchmarks.jsonl"))
     parser.add_argument("--out", type=Path, default=Path("reports/offline-report.json"))
+    parser.add_argument(
+        "--audit-out",
+        type=Path,
+        default=None,
+        help="Write the sample audit (duplication/coverage/placeholder) to this JSON path.",
+    )
+    parser.add_argument(
+        "--demo",
+        action="store_true",
+        help="Use deterministic offline stub outputs to demonstrate rubric, trajectory, "
+        "failure-category and cost summaries without a real model.",
+    )
     return parser.parse_args()
 
 
@@ -31,8 +45,14 @@ def main() -> int:
     registry = load_registry(args.registry)
     # Offline dry run: answers and traces are placeholders; graders plug in real
     # model outputs before scoring. The report records coverage and structure.
-    answers = {sample.sample_id: "" for sample in samples}
-    summary = evaluate_offline(samples, answers)
+    if args.demo:
+        answers, traces, failures, runs = build_demo_outputs(samples)
+        summary = evaluate_offline(
+            samples, answers, traces, failures, runs, DEMO_PRICE
+        )
+    else:
+        answers = {sample.sample_id: "" for sample in samples}
+        summary = evaluate_offline(samples, answers)
     write_json_report(summary, args.out)
     payload = {
         "samples": len(samples),
@@ -40,6 +60,21 @@ def main() -> int:
         "report": args.out.name,
         "summary": summary.to_dict(),
     }
+    if args.audit_out is not None:
+        audit = audit_dataset(samples)
+        args.audit_out.parent.mkdir(parents=True, exist_ok=True)
+        args.audit_out.write_text(
+            json.dumps(audit, ensure_ascii=False, indent=2, sort_keys=True),
+            encoding="utf-8",
+        )
+        payload["audit"] = {
+            "path": args.audit_out.name,
+            "passed": audit["passed"],
+            "error_count": audit["error_count"],
+            "warning_count": audit["warning_count"],
+            "exact_duplicate_groups": len(audit["exact_duplicate_groups"]),
+            "near_duplicate_pairs": len(audit["near_duplicate_pairs"]),
+        }
     print(json.dumps(payload, ensure_ascii=False, indent=2))
     return 0
 

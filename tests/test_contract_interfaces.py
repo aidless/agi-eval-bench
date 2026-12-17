@@ -1,0 +1,148 @@
+"""Tests for multimodal resource and code sandbox offline contracts."""
+
+from __future__ import annotations
+
+import pytest
+
+from evaluators.multimodal import sample_modalities, validate_multimodal_resources
+from evaluators.sandbox import (
+    CodeResult,
+    CodeTask,
+    RunnerCapabilities,
+    RunnerFactory,
+    StubCodeSandboxRunner,
+    build_task,
+    classify_failure,
+    default_runner_factory,
+    validate_code_task,
+    validate_result,
+)
+
+
+def test_multimodal_resources_validate_unique_media_ids() -> None:
+    resources = [
+        {"resource_id": "img-1", "modality": "image", "role": "input", "ref": "local://assets/fig-1.png", "mime_type": "image/png"},
+        {"resource_id": "doc-1", "modality": "document", "role": "context", "ref": "local://assets/spec.pdf", "mime_type": "application/pdf"},
+    ]
+    validated = validate_multimodal_resources(resources)
+    assert [item.resource_id for item in validated] == ["img-1", "doc-1"]
+    assert sample_modalities(resources) == {"image", "document"}
+
+
+def test_duplicate_media_resource_id_rejected() -> None:
+    resources = [
+        {"resource_id": "m", "modality": "audio", "role": "input", "ref": "local://a.wav", "mime_type": "audio/wav"},
+        {"resource_id": "m", "modality": "video", "role": "reference", "ref": "local://b.mp4", "mime_type": "video/mp4"},
+    ]
+    with pytest.raises(ValueError, match="duplicate media resource id"):
+        validate_multimodal_resources(resources)
+
+
+def test_unsupported_modality_rejected() -> None:
+    record = {"resource_id": "x", "modality": "hologram", "role": "input", "ref": "local://x", "mime_type": "application/octet-stream"}
+    with pytest.raises(ValueError, match="unsupported modality"):
+        validate_multimodal_resources([record])
+
+
+def test_code_task_validates_isolation_limits() -> None:
+    task = validate_code_task(CodeTask(
+        task_id="HE-1", entry_point="add", candidate_code="return a + b", test_code="assert add(1, 2) == 3",
+        timeout_ms=1_000, memory_mb=256, network_enabled=False,
+    ))
+    assert task.network_enabled is False
+    assert task.timeout_ms == 1_000
+
+
+def test_code_result_state_consistency_enforced() -> None:
+    validate_result(CodeResult(task_id="HE-1", state="passed", passed=True))
+    validate_result(CodeResult(task_id="HE-1", state="failed", passed=False, failure_category="runtime_error"))
+    with pytest.raises(ValueError, match="passed state must have"):
+        validate_result(CodeResult(task_id="HE-1", state="passed", passed=False))
+    with pytest.raises(ValueError, match="failed state must have"):
+        validate_result(CodeResult(task_id="HE-1", state="failed", passed=True))
+
+
+def test_build_task_maps_external_record_fields() -> None:
+    task = build_task({
+        "task_id": "HE-2", "entry_point": "multiply", "answer": "return a * b",
+        "test": "assert multiply(2, 3) == 6", "timeout_ms": 2_000, "memory_mb": 384,
+    })
+    assert task.task_id == "HE-2"
+    assert task.test_code == "assert multiply(2, 3) == 6"
+    assert task.network_enabled is False
+
+
+def test_stub_runner_returns_unexecuted_without_running_code() -> None:
+    runner = StubCodeSandboxRunner()
+    task = CodeTask(
+        task_id="HE-3", entry_point="identity", candidate_code="return x",
+        test_code="assert identity(1) == 1", timeout_ms=500, memory_mb=128,
+    )
+    result = runner.run(task)
+    validate_result(result)
+    assert result.state == "unexecuted"
+    assert result.passed is False
+    assert "stub-offline runner did not execute code" in result.diagnostics
+    assert result.metadata["runner"] == "stub-offline"
+
+
+def test_stub_runner_rejects_unsupported_language() -> None:
+    runner = StubCodeSandboxRunner(RunnerCapabilities(languages=("python",)))
+    task = CodeTask(
+        task_id="HE-4", entry_point="main", candidate_code="puts 1",
+        test_code="assert main == 1", language="ruby",
+    )
+    with pytest.raises(ValueError, match="does not support language"):
+        runner.run(task)
+
+
+def test_runner_capabilities_record_isolation_bounds() -> None:
+    capabilities = RunnerCapabilities(languages=("python",), network_isolated=True, filesystem_isolated=True)
+    assert capabilities.supports_timeout is True
+    assert capabilities.supports_memory_limit is True
+
+
+def test_failure_classifier_maps_state_and_stderr_hints() -> None:
+    assert classify_failure("passed") == "none"
+    assert classify_failure("timeout") == "timeout"
+    assert classify_failure("unexecuted") == "unexecuted"
+    assert classify_failure("failed", stderr="SyntaxError: invalid syntax") == "syntax_error"
+    assert classify_failure("failed", stderr="AssertionError: 1 != 2") == "assertion_failure"
+    assert classify_failure("failed", stderr="ModuleNotFoundError: numpy") == "environment_missing"
+    assert classify_failure("failed", stderr="MemoryError: out of memory") == "memory_exceeded"
+    assert classify_failure("failed", stderr="OSError: network denied") == "network_denied"
+    assert classify_failure("failed", stderr="ZeroDivisionError") == "runtime_error"
+
+
+def test_result_rejects_missing_failure_category_on_failure() -> None:
+    with pytest.raises(ValueError, match="requires a non-`none` failure category"):
+        validate_result(CodeResult(task_id="HE-5", state="failed", passed=False, failure_category="none"))
+
+
+def test_default_factory_registers_stub_runner() -> None:
+    factory = default_runner_factory()
+    assert StubCodeSandboxRunner.mode in factory.available_modes()
+    runner = factory.create(StubCodeSandboxRunner.mode)
+    assert isinstance(runner, StubCodeSandboxRunner)
+
+
+def test_factory_rejects_unknown_mode_and_non_callable() -> None:
+    factory = RunnerFactory()
+    with pytest.raises(KeyError, match="unknown runner mode"):
+        factory.create("container")
+    with pytest.raises(ValueError, match="must be callable"):
+        factory.register("container", object())
+
+
+def test_factory_custom_runner_is_selected() -> None:
+    class FakeRunner:
+        mode = "fake"
+        def run(self, task: CodeTask) -> CodeResult:
+            return CodeResult(task_id=task.task_id, state="passed", passed=True, failure_category="none")
+
+    factory = RunnerFactory()
+    factory.register("fake", FakeRunner)
+    runner = factory.create("fake")
+    result = runner.run(CodeTask(task_id="HE-6", entry_point="main", candidate_code="ok", test_code="ok"))
+    validate_result(result)
+    assert result.passed is True

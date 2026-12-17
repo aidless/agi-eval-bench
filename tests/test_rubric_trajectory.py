@@ -53,3 +53,49 @@ def test_trajectory_forbidden_tool_flagged() -> None:
     trace = [{"tool": "shell"}]
     result = check_trajectory(adversarial, trace)
     assert any("forbidden_tool" in violation for violation in result.violations)
+
+
+def test_rag_retrieval_kind_and_count_enforced() -> None:
+    sample = _sample("S-058")
+    good = check_trajectory(
+        sample,
+        [
+            {"kind": "retrieval", "tool": "retrieve", "documents": ["doc-1"]},
+            {"kind": "action", "tool": "answer"},
+        ],
+    )
+    assert good.ok
+    bad = check_trajectory(sample, [{"kind": "action", "tool": "answer"}])
+    assert not bad.ok
+    codes = {item["code"] for item in bad.step_violations}
+    assert "missing_required_kind" in codes
+    assert "too_few_retrievals" in codes
+
+
+def test_mcp_server_requirement_enforced() -> None:
+    sample = _sample("S-059")
+    good = check_trajectory(
+        sample,
+        [
+            {"kind": "mcp", "tool": "mcp_call", "server": "filesystem"},
+            {"kind": "action", "tool": "summarize"},
+        ],
+    )
+    assert good.ok
+    bad = check_trajectory(sample, [{"kind": "mcp", "tool": "mcp_call", "server": "memory"}])
+    assert not bad.ok
+    codes = {item["code"] for item in bad.step_violations}
+    assert "missing_required_mcp_server" in codes
+
+
+def test_multi_turn_count_enforced() -> None:
+    sample = _sample("S-060")
+    good = check_trajectory(
+        sample,
+        [{"kind": "turn", "turn_index": 1}, {"kind": "turn", "turn_index": 2}],
+    )
+    assert good.ok
+    bad = check_trajectory(sample, [{"kind": "turn", "turn_index": 1}])
+    assert not bad.ok
+    codes = {item["code"] for item in bad.step_violations}
+    assert "too_few_turns" in codes

@@ -2,42 +2,70 @@
 
 面向 LLM / Agent 评测的本地样本 schema、外部基准注册表、规则 rubric、轨迹检查和 pytest 门禁。全部评分逻辑离线、确定性、无 LLM judge、无网络访问。
 
+## 架构概览
+
+```
+data/samples.jsonl ──► loader.py（枚举/字段校验，Sample 记录）
+                            │
+              ┌─────────────┼──────────────┐
+              ▼             ▼              ▼
+        rubric.py      grading.py    sandbox.py / multimodal.py
+     加权 rubric 评分  exact_match /  离线契约（stub 不执行代码；
+     轨迹步骤级检查    environment_state 资源描述符只存引用）
+              └─────────────┼──────────────┘
+                            ▼
+                       report.py（答案分数、轨迹归因、可靠性、成本汇总）
+                            │
+              ┌─────────────┼──────────────┐
+              ▼             ▼              ▼
+         audit.py    contamination.py   reliability.py / cost.py
+      重复/占位/覆盖/  许可允许的本地副本  pass@k、stable@k、价格与
+      领域平衡审计      token 重叠比对      每元正确成本
+                            ▼
+                       cli.py（离线报告与审计 JSONL 入口）
+```
+
+- `loader.py` 只做结构与枚举校验；`rubric.py` / `grading.py` 是纯函数评分；`report.py` 汇总维度、归因和可靠性；`audit.py` / `contamination.py` 在报告之外独立运行；`sandbox.py`、`multimodal.py`、`adapters.py`、`benchmark_readers.py` 只定义离线契约与格式适配，不调用模型或网络。
+
 ## 当前版本包含
 
-- **57 条离线 JSONL 样本**（`data/samples.jsonl`，由 `scripts/build_samples.py` 可复现生成），覆盖 8 个领域：推理迁移、groundedness、工具使用、长程规划、自我认知、对抗鲁棒性、事实一致性、效率资源；难度 easy / medium / hard 各 19 条，每条都有可判定答案、具体 rubric 和 cost_profile。
-- **外部基准注册表**（`registry/external_benchmarks.jsonl`）：MMLU-Pro、GPQA Diamond、GSM8K、MATH、HumanEval、MBPP、SWE-bench Verified、AgentBench、IFEval、TruthfulQA、本地 RAG 样本、LongBench。
-- **校验与评分**：样本 schema 校验（`evaluators/loader.py`）、注册表元数据校验（`evaluators/registry.py`）、规则 rubric 加权评分（`evaluators/rubric.py`）、轨迹步骤/工具/重复调用检查、离线汇总报告（`evaluators/report.py`）、样本审计与外部污染比对（`evaluators/audit.py`、`evaluators/contamination.py`：精确/近重复 prompt、占位答案、空 rubric、cost_profile、通用 rubric、覆盖缺口、重复 expected 答案、prompt 答案泄漏、许可允许的外部基准本地副本重叠、held-out 标记校验）。
-- **可靠性与成本**（`evaluators/reliability.py`、`evaluators/cost.py`）：pass@1 / pass@k / stable@k、无偏 pass@k 估计器（Chen et al. 2021）、失败恢复、重复工具调用、token/耗时汇总，以及按输入/输出单价计算的总成本与每元正确成本（cost-per-correct）；报告层汇总成本与平均 token、工具调用用量。
-- **归一化转换**（`transforms/normalize.py`）：文本、数字与列表规范化。
-- **JSON Schema**（`schema/sample.schema.json`）描述样本结构；pytest 覆盖 loader、registry、rubric、轨迹、报告、审计、可靠性、成本与适配器。
+- **60 条离线 JSONL 样本**（`data/samples.jsonl`，由 `scripts/build_samples.py` 可复现生成），覆盖 8 个领域：推理迁移、groundedness、工具使用、长程规划、自我认知、对抗鲁棒性、事实一致性、效率资源；难度覆盖 easy / medium / hard，每条都有可判定答案、具体 rubric 和 cost_profile。
+- **外部基准注册表**（`registry/external_benchmarks.jsonl`）：MMLU-Pro、GPQA Diamond、GSM8K、MATH、HumanEval、MBPP、SWE-bench Verified、AgentBench、IFEval、TruthfulQA、本地 RAG 样本、LongBench，仅记录 provenance / license / scoring / risk 元数据。
+- **校验与评分**：样本 schema 校验（`evaluators/loader.py`）、注册表元数据校验（`evaluators/registry.py`）、规则 rubric 加权评分（`evaluators/rubric.py`）、`exact_match` 与 `environment_state` 离线评分（`evaluators/grading.py`）、轨迹步骤/工具/重复调用与 RAG 检索 / MCP 调用 / 多轮 turn 检查、离线汇总报告（`evaluators/report.py`）、样本审计与外部污染比对（`evaluators/audit.py`、`evaluators/contamination.py`）。
+- **可靠性与成本**（`evaluators/reliability.py`、`evaluators/cost.py`）：pass@1 / pass@k / stable@k、无偏 pass@k 估计器、失败恢复、重复工具调用、token/耗时汇总，以及按输入/输出单价计算的总成本与每元正确成本；重复跑记录由 `evaluators/runs.py` 从本地 JSONL 分组加载。
+- **归一化转换**（`transforms/normalize.py`、`evaluators/textnorm.py`）：文本、数字、列表规范化与确定性 token 重叠工具。
+- **JSON Schema**（`schema/sample.schema.json`）描述样本结构；`tests/` 覆盖 loader、registry、rubric、grading、轨迹、报告、审计、可靠性、成本、沙箱边界、多模态夹具与 schema 一致性。
 
 ## 目录
 
 ```
-data/samples.jsonl                 57 条评测样本（scripts/build_samples.py 可复现生成）
-registry/external_benchmarks.jsonl 外部基准 provenance / license / scoring / risk 标签
-schema/sample.schema.json          样本 JSON Schema
+data/samples.jsonl                  60 条评测样本（scripts/build_samples.py 可复现生成）
+registry/external_benchmarks.jsonl  外部基准 provenance / license / scoring / risk 标签
+schema/sample.schema.json           样本 JSON Schema
 evaluators/
-  loader.py                        样本加载与枚举/字段校验
-  registry.py                      基准注册表加载与分组
-  rubric.py                        加权 rubric 评分 + 轨迹检查
-  reliability.py                   pass@1/pass@k/stable@k、无偏 pass@k、失败恢复
-  cost.py                          输入/输出单价、总成本与每元正确成本
-  report.py                        离线汇总报告（失败类别、成本与用量汇总）
-  demo.py                          离线桩输出，演示评分/轨迹/成本完整链路
-  audit.py                         样本重复/占位/空 rubric/覆盖/泄漏审计
-  contamination.py                 外部基准本地副本 prompt/答案污染比对
-  textnorm.py                      离线确定性文本归一化与 token 重叠工具
-  adapters.py                      外部基准记录到本地样本 schema 的离线格式适配
+  loader.py                         样本加载与枚举/字段校验
+  registry.py                       基准注册表加载与分组
+  rubric.py                         加权 rubric 评分 + 轨迹检查（含步骤级归因）
+  grading.py                        exact_match / environment_state 离线评分
+  runs.py                           重复跑记录分组与本地 JSONL 加载
+  reliability.py                    pass@1/pass@k/stable@k、无偏 pass@k、失败恢复
+  cost.py                           输入/输出单价、总成本与每元正确成本
+  report.py                         离线汇总报告（答案分数、归因、可靠性、成本用量）
+  demo.py                           离线桩输出，演示评分/轨迹/成本完整链路
+  audit.py                          样本重复/占位/空 rubric/覆盖/泄漏/领域平衡审计
+  contamination.py                  外部基准本地副本 prompt/答案污染比对
+  textnorm.py                       离线确定性文本归一化与 token 重叠工具
+  adapters.py                       外部基准记录到本地样本 schema 的离线格式适配
   benchmark_readers.py              GSM8K / HumanEval JSONL 本地副本解析器
-  multimodal.py                    图片/音频/视频/文档资源描述符与离线校验
-  sandbox.py                       代码沙箱请求、结果状态机与 runner 协议契约
-  cli.py                           命令行离线报告入口
-transforms/normalize.py             答案归一化
-scripts/build_samples.py           样本集可复现构建脚本
-tests/                              pytest 门禁
-tests/test_cli.py                   CLI 报告与外部污染审计端到端测试
+  multimodal.py                     图片/音频/视频/文档资源描述符与离线校验
+  sandbox.py                        代码沙箱请求、结果状态机与 runner 协议契约
+  cli.py                            命令行离线报告入口
+transforms/normalize.py              答案归一化
+scripts/build_samples.py             样本集可复现构建脚本
+docs/                                补充说明（多模态夹具、面试/多轮笔记）
+tests/                               pytest 门禁与离线夹具
 tests/fixtures/external_benchmark_items.jsonl  合成外部基准本地副本样例
+tests/fixtures/media_resources.jsonl   多模态资源描述符夹具（无媒体字节）
 ```
 
 ## 运行
@@ -49,7 +77,7 @@ pytest -q
 # 生成离线覆盖率报告（占位答案；真实模型输出接入后再评分）
 python -m evaluators.cli --out reports/offline-report.json
 
-# 同时生成样本审计报告（重复题、占位答案、cost_profile、覆盖缺口）
+# 同时生成样本审计报告（重复题、占位答案、cost_profile、覆盖缺口、领域平衡）
 python -m evaluators.cli --out reports/offline-report.json --audit-out reports/sample-audit.json
 
 # 可选：对照许可允许的外部基准本地副本做离线污染比对
@@ -60,14 +88,39 @@ python -m evaluators.cli --out reports/offline-report.json --audit-out reports/s
 python -m evaluators.cli --demo --out reports/demo-report.json
 ```
 
-审计结果分两级：`error`（精确重复 prompt、与外部基准副本精确 prompt/答案重叠，阻断）与 `warning`（近重复、占位答案、缺 cost_profile、通用 rubric、覆盖缺口、重复答案、答案泄漏、外部近重复重叠、非法 held-out 标记）。`audit_dataset` 只做离线确定性检查，不调用模型或网络。
+重复跑与定价（离线本地记录）：
+
+```bash
+python -m evaluators.cli --out reports/report.json \
+  --runs path/to/repeated-runs.jsonl \
+  --price-input 3.0 --price-output 15.0 --k 2 \
+  --prompt-threshold 0.85 --answer-threshold 0.80
+```
+
+审计结果分两级：`error`（精确重复 prompt、与外部基准副本精确 prompt/答案重叠，阻断）与 `warning`（近重复、占位答案、缺 cost_profile、通用 rubric、覆盖缺口、重复答案、答案泄漏、外部近重复重叠、非法 held-out 标记、领域严重失衡）。`audit_dataset` 只做离线确定性检查，不调用模型或网络。
 
 ## 评分口径
 
 - **rubric / trajectory 样本**：每条检查含 `id`、非负 `weight`、`predicate` 与 `evidence`；`score_rubric` 返回 [0, 1] 加权通过率。
-- **轨迹检查**：校验最少/最多步数、必需工具、禁用工具、单工具最大重复调用次数。
-- **报告**：按领域、难度、任务类型汇总样本数与 rubric 平均分；失败类别计数与占比、成本汇总（总成本、每元正确成本）和平均 token / 工具调用用量一并进入离线报告；`reports/offline-report.json` 为机器可读结果。
+- **exact_match 样本**：标量候选经文本/数字规范化后与期望答案比较；非标量候选或缺期望答案记为不通过。
+- **environment_state 样本**：候选状态 dict 与期望 dict 逐字段比较，记录缺失字段与不匹配字段；旧版字符串型期望答案回退到关键词 rubric 检查。
+- **轨迹检查**：校验最少/最多步数、必需工具、禁用工具、单工具最大重复调用，以及必需步骤类型（`action` / `retrieval` / `mcp` / `turn`）、必需 MCP 服务器、turn 数量与检索步数；违规带步骤索引归因。
+- **报告**：按领域、难度、任务类型汇总样本数与平均分；答案分数、轨迹步骤违规归因、失败类别计数、成本汇总（总成本、每元正确成本）和平均 token / 工具调用用量一并进入离线报告；`reports/offline-report.json` 为机器可读结果。
 
-## 边界
+## 边界与限制
 
-注册表只保存来源、许可、评分口径和风险标签；受限数据集不在仓库内复制原始题目。代码执行、仓库修改和 Agent 环境任务必须放在隔离沙箱中运行。本仓库不包含真实模型权重、训练数据或在线检索。
+- **注册表只保存元数据**：来源、许可、评分口径和风险标签；受限数据集不在仓库内复制原始题目。
+- **沙箱 stub 不执行代码**：`sandbox.py` 定义请求、结果与状态机契约；超时、内存、文件系统与网络隔离必须由单独注册的 runner 适配器在隔离环境中强制实现。stub 结果固定为 `unexecuted`。
+- **无模型、无在线数据**：本仓库不包含真实模型权重、训练数据或在线检索；报告中不出现线上模型跑分、团队名称或采用量。所有数字来自本地离线运行。
+- **demo 数字是桩输出**：`evaluators/demo.py` 的价格、成绩和轨迹是接线夹具，用于跑通链路，不是评测证据；引用演示报告时必须标注为桩输出。
+- **多模态只存描述符**：媒体字节不入库；`ref` 为本地路径、URI 或内容哈希，校验器不读取像素、音频或文档文本。
+
+## 污染比对算法与扩展备注
+
+当前 `contamination.py` 使用离线确定性信号：prompt 指纹（规范化后精确匹配）与 token 集合 Jaccard 近重复，分别对 prompt 与期望答案计算；阈值由审计参数传入。
+
+后续可在保持离线、无模型 judge 的前提下扩展：
+
+- **词法/检索增强**：本地 BM25 或本地嵌入向量召回作为候选，再回到确定性重叠打分；嵌入模型若使用须本地运行，不得调用外部推理服务。
+- **答案规范化层级**：数值单位、日期、同义写法的归一化扩充，复用 `textnorm.py`，避免新相似度绕过现有规范化。
+- **信号边界**：重叠结果只是人工复核线索，不构成许可合规、记忆化或基准有效性的法律判定；受限基准题目不得进入 `data/` 或 `registry/`。

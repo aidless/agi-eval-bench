@@ -24,10 +24,11 @@ benchmark. Keep every change offline, reproducible and free of model judges.
 ```bash
 python -m venv .venv
 source .venv/bin/activate
-pip install -e .[dev]   # ruff + pytest if the project exposes a dev extra
+pip install -e ".[dev]"   # pytest, ruff, pytest-cov, mypy
 pytest -q
 ruff check .
 ruff format --check .
+mypy evaluators            # optional local type check; CI runs coverage via pytest-cov
 ```
 
 ## Code style

@@ -9,6 +9,14 @@ description = "Auditable offline LLM/Agent evaluation samples, benchmark registr
 requires-python = ">=3.10"
 dependencies = []
 
+[project.optional-dependencies]
+dev = [
+    "pytest>=7",
+    "ruff>=0.17",
+    "pytest-cov>=5",
+    "mypy>=1.10",
+]
+
 [tool.setuptools.packages.find]
 include = ["evaluators*", "transforms*"]
 
@@ -50,3 +58,20 @@ ignore = ["TRY004"]
 [tool.ruff.format]
 quote-style = "double"
 indent-style = "space"
+
+[tool.coverage.run]
+source = ["evaluators"]
+branch = true
+omit = ["evaluators/__init__.py"]
+
+[tool.coverage.report]
+show_missing = true
+exclude_also = [
+    "if __name__ == .__main__.:",
+]
+
+[tool.mypy]
+python_version = "3.10"
+warn_unused_ignores = true
+ignore_missing_imports = true
+check_untyped_defs = true

@@ -13,7 +13,7 @@ DATA = Path(__file__).resolve().parent.parent / "data" / "samples.jsonl"
 
 def test_samples_load_with_unique_ids() -> None:
     samples = load_jsonl(DATA)
-    assert len(samples) == 60
+    assert len(samples) == 65
     ids = [sample.sample_id for sample in samples]
     assert len(set(ids)) == len(ids)
 

@@ -32,10 +32,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install package
-        run: pip install -e .
-      - name: Run tests
-        run: pytest -q
+      - name: Install package and dev extras
+        run: pip install -e ".[dev]"
+      - name: Run tests with offline coverage
+        run: pytest -q --cov=evaluators --cov-report=term
       - name: Generate offline report (smoke)
         run: python -m evaluators.cli --out reports/offline-report.json
 

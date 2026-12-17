@@ -46,7 +46,7 @@ def test_committed_samples_match_builder_serialization_byte_for_byte() -> None:
         hashlib.sha256(committed.encode("utf-8")).hexdigest()
         == hashlib.sha256(rebuilt.encode("utf-8")).hexdigest()
     )
-    assert len(builder.SAMPLES) == 60
+    assert len(builder.SAMPLES) == 65
 
 
 def test_sample_ids_are_unique_and_match_identifier_pattern() -> None:

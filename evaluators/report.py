@@ -6,16 +6,18 @@ plug real outputs in before scoring. Cost aggregation reuses :mod:`evaluators.co
 """
 
 from __future__ import annotations
-
 import json
 from collections import Counter, defaultdict
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Iterable, Mapping, Optional, Sequence
+from typing import Any
 
 from .cost import PriceTable, summarize_cost
+from .grading import grade_sample_answer
 from .loader import Sample
-from .metadata import reproducibility_metadata
+from .metadata import dataset_fingerprint, reproducibility_metadata
+from .reliability import aggregate, summarize_dataset
 from .rubric import RubricResult, TrajectoryResult, check_trajectory, score_rubric
 from .sandbox import classify_failure
 
@@ -26,16 +28,17 @@ class RunSummary:
     by_domain: dict[str, int] = field(default_factory=lambda: defaultdict(int))
     by_difficulty: dict[str, int] = field(default_factory=lambda: defaultdict(int))
     by_task_type: dict[str, int] = field(default_factory=lambda: defaultdict(int))
-    rubric_average: Optional[float] = None
+    rubric_average: float | None = None
     trajectory_ok: int = 0
     trajectory_total: int = 0
     failure_by_category: dict[str, int] = field(default_factory=lambda: defaultdict(int))
     failure_category_share: dict[str, float] = field(default_factory=dict)
-    cost: Optional[dict[str, Any]] = None
-    usage: Optional[dict[str, Any]] = None
+    cost: dict[str, Any] | None = None
+    usage: dict[str, Any] | None = None
     details: list[dict[str, Any]] = field(default_factory=list)
     metadata: dict[str, Any] = field(default_factory=dict)
     attribution: dict[str, Any] = field(default_factory=dict)
+    reliability: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -53,6 +56,7 @@ class RunSummary:
             "usage": self.usage,
             "details": self.details,
             "attribution": self.attribution,
+            "reliability": self.reliability,
         }
 
 
@@ -74,36 +78,55 @@ def _usage_summary(runs: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
 def evaluate_offline(
     samples: Iterable[Sample],
     answers: Mapping[str, Any],
-    traces: Optional[Mapping[str, Sequence[Mapping[str, Any]]]] = None,
-    failure_records: Optional[Mapping[str, Mapping[str, Any]]] = None,
-    runs: Optional[Mapping[str, Mapping[str, Any]]] = None,
-    price: Optional[PriceTable] = None,
-    model_version: Optional[str] = None,
-    vcs_commit: Optional[str] = None,
+    traces: Mapping[str, Sequence[Mapping[str, Any]]] | None = None,
+    failure_records: Mapping[str, Mapping[str, Any]] | None = None,
+    runs: Mapping[str, Mapping[str, Any]] | None = None,
+    price: PriceTable | None = None,
+    repeated_runs: Mapping[str, Sequence[Mapping[str, Any]]] | None = None,
+    k: int = 1,
+    model_version: str | None = None,
+    vcs_commit: str | None = None,
 ) -> RunSummary:
+    sample_list = list(samples)
     summary = RunSummary()
     summary.metadata = reproducibility_metadata(
         model_version=model_version,
         vcs_commit=vcs_commit,
     )
+    summary.metadata["dataset_fingerprint"] = dataset_fingerprint(sample_list)
     rubric_scores: list[float] = []
+    answer_scores: list[float] = []
     traces = traces or {}
     failure_records = failure_records or {}
     runs = runs or {}
+    repeated_runs = repeated_runs or {}
 
-    for sample in samples:
+    for sample in sample_list:
         summary.total += 1
         summary.by_domain[sample.domain] += 1
         summary.by_difficulty[sample.difficulty] += 1
         summary.by_task_type[sample.task_type] += 1
 
         answer = answers.get(sample.sample_id)
-        rubric_result: Optional[RubricResult] = None
-        if sample.expected["answer_type"] in {"rubric", "trajectory"}:
+        rubric_result: RubricResult | None = None
+        grade_result = None
+        answer_type = str(sample.expected["answer_type"])
+        expected_answer = sample.expected.get("answer")
+        if answer_type in {"rubric", "trajectory"}:
+            rubric_result = score_rubric(sample, answer)
+            rubric_scores.append(rubric_result.score)
+        elif answer_type == "exact_match" or (
+            answer_type == "environment_state" and isinstance(expected_answer, Mapping)
+        ):
+            grade_result = grade_sample_answer(sample, answer)
+            answer_scores.append(grade_result.score)
+        elif answer_type == "environment_state":
+            # Legacy env_state samples record a string expected answer graded by
+            # keyword rubric checks; keep that rubric path for backward compatibility.
             rubric_result = score_rubric(sample, answer)
             rubric_scores.append(rubric_result.score)
 
-        trajectory_result: Optional[TrajectoryResult] = None
+        trajectory_result: TrajectoryResult | None = None
         if sample.task_type == "agent_task" or sample.trajectory_requirements:
             trajectory_result = check_trajectory(sample, traces.get(sample.sample_id, []))
             summary.trajectory_total += 1
@@ -127,9 +150,18 @@ def evaluate_offline(
             "domain": sample.domain,
             "difficulty": sample.difficulty,
             "task_type": sample.task_type,
+            "answer_type": answer_type,
             "rubric_score": rubric_result.score if rubric_result else None,
+            "answer_score": grade_result.score if grade_result else None,
+            "answer_pass": grade_result.passed if grade_result else None,
+            "grade_detail": grade_result.detail if grade_result else None,
             "trajectory_ok": trajectory_result.ok if trajectory_result else None,
-            "trajectory_violations": list(trajectory_result.violations) if trajectory_result else [],
+            "trajectory_violations": list(trajectory_result.violations)
+            if trajectory_result
+            else [],
+            "trajectory_step_violations": list(trajectory_result.step_violations)
+            if trajectory_result
+            else [],
             "failure_category": failure_category,
         }
         if run_record is not None:
@@ -143,6 +175,8 @@ def evaluate_offline(
 
     if rubric_scores:
         summary.rubric_average = sum(rubric_scores) / len(rubric_scores)
+    if answer_scores:
+        summary.attribution["answer_average"] = round(sum(answer_scores) / len(answer_scores), 4)
 
     if summary.total:
         for category, count in summary.failure_by_category.items():
@@ -154,10 +188,15 @@ def evaluate_offline(
         if price is not None:
             summary.cost = summarize_cost(run_list, price)
 
+    if repeated_runs:
+        summaries = summarize_dataset(repeated_runs, price=price, k=k)
+        summary.reliability = aggregate(summaries)
+
     failure_by_domain: dict[str, int] = defaultdict(int)
     failure_by_task_type: dict[str, int] = defaultdict(int)
     failure_by_difficulty: dict[str, int] = defaultdict(int)
     trajectory_violations: Counter[str] = Counter()
+    step_violation_codes: Counter[str] = Counter()
     for detail in summary.details:
         if detail["failure_category"] != "none":
             failure_by_domain[detail["domain"]] += 1
@@ -165,11 +204,14 @@ def evaluate_offline(
             failure_by_difficulty[detail["difficulty"]] += 1
         for violation in detail["trajectory_violations"]:
             trajectory_violations[violation] += 1
+        for step_violation in detail["trajectory_step_violations"]:
+            step_violation_codes[step_violation["code"]] += 1
     summary.attribution = {
         "failure_by_domain": dict(sorted(failure_by_domain.items())),
         "failure_by_task_type": dict(sorted(failure_by_task_type.items())),
         "failure_by_difficulty": dict(sorted(failure_by_difficulty.items())),
         "trajectory_violations": dict(sorted(trajectory_violations.items())),
+        "trajectory_step_violation_codes": dict(sorted(step_violation_codes.items())),
     }
 
     return summary

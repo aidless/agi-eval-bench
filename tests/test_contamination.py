@@ -7,9 +7,12 @@ from pathlib import Path
 
 import pytest
 
+from evaluators.adapters import load_external_jsonl
 from evaluators.audit import audit_dataset
 from evaluators.contamination import compare_with_external_items
 from evaluators.loader import load_jsonl
+
+FIXTURE_PATH = Path(__file__).parent / "fixtures" / "external_benchmark_items.jsonl"
 
 
 def _row(
@@ -119,6 +122,52 @@ def test_unrelated_external_items_have_no_matches(tmp_path: Path) -> None:
     assert audit["contamination_matches"] == []
     assert audit["contamination_exact_count"] == 0
     assert audit["contamination_near_count"] == 0
+
+
+def test_fixture_external_copy_covers_exact_near_and_unrelated(tmp_path: Path) -> None:
+    external = load_external_jsonl(FIXTURE_PATH)
+    assert [row["id"] for row in external] == [
+        "FIXTURE-GSM-001",
+        "FIXTURE-HE-001",
+        "FIXTURE-MBPP-001",
+    ]
+
+    samples = load_jsonl(
+        _write(
+            tmp_path,
+            [
+                _row("S-FIX-1", "Jan has 5 apples and buys 3 more. How many?", answer="8"),
+                _row(
+                    "S-FIX-2",
+                    "the quick brown fox jumps over the lazy dog while children play outside",
+                    answer="fetch extract validate record field",
+                ),
+                _row("S-FIX-3", "What element has atomic number 6?", answer="carbon"),
+            ],
+        )
+    )
+
+    audit = audit_dataset(samples, external_items=external, external_answer_threshold=0.6)
+    assert audit["contamination_exact_count"] == 2
+    assert audit["contamination_near_count"] == 2
+
+    matches = audit["contamination_matches"]
+    matched_external_ids = {match["external_id"] for match in matches}
+    assert matched_external_ids == {"FIXTURE-GSM-001", "FIXTURE-HE-001"}
+
+    gsm_matches = [match for match in matches if match["external_id"] == "FIXTURE-GSM-001"]
+    assert {match["match_type"] for match in gsm_matches} == {
+        "external_prompt_exact",
+        "external_answer_exact",
+    }
+    assert all(match["benchmark"] == "gsm8k" for match in gsm_matches)
+
+    he_matches = [match for match in matches if match["external_id"] == "FIXTURE-HE-001"]
+    assert {match["match_type"] for match in he_matches} == {
+        "external_prompt_near",
+        "external_answer_near",
+    }
+    assert all(match["benchmark"] == "humaneval" for match in he_matches)
 
 
 def test_invalid_external_record_rejected(tmp_path: Path) -> None:

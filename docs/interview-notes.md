@@ -110,7 +110,7 @@ Review / trajectory 类任务的指令中允许出现标签词（例如 grounded
 
 ## 6. 测试与质量门禁
 
-- **75 项 pytest**，覆盖 loader、registry、rubric、轨迹、报告、审计、外部污染比对、可靠性、成本、适配器、基准读取器、接口契约与可复现元数据。
+- **76 项 pytest**，覆盖 loader、registry、rubric、轨迹、报告、审计、外部污染比对、可靠性、成本、适配器、基准读取器、接口契约与可复现元数据；`tests/fixtures/external_benchmark_items.jsonl` 提供小型合成外部副本样例，覆盖精确重叠、近重复重叠与无关记录。
 - CI 流程：安装包 → pytest → 离线报告 smoke → 审计报告 smoke。
 - 样本构建脚本可复现：重新生成的 `samples.jsonl` 与已提交版本逐字节一致。
 - 可复现元数据（`evaluators/metadata.py`）：报告与 CLI 输出记录代码版本、样本集版本、来源、许可证、固定随机种子，以及可选的外部模型版本和代码提交号；每条样本的 metadata 也写入生成种子，便于把结果回溯到具体样本集、模型和代码修订。

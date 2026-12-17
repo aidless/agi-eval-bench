@@ -36,6 +36,7 @@ evaluators/
 transforms/normalize.py             答案归一化
 scripts/build_samples.py           样本集可复现构建脚本
 tests/                              pytest 门禁
+tests/fixtures/external_benchmark_items.jsonl  合成外部基准本地副本样例
 ```
 
 ## 运行

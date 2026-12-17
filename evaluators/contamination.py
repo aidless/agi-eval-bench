@@ -8,7 +8,19 @@ downloads questions, redistributes restricted benchmark items, or calls a model.
 Match signals:
 - exact prompt / answer overlap: likely copied benchmark item or memorized answer;
 - near prompt / answer overlap: high token reuse that should be reviewed before
-the local sample set is treated as held-out.
+  the local sample set is treated as held-out.
+
+Comparison boundary: token-overlap signals are review heuristics only; they do
+not determine license compliance, memorization, or benchmark validity. Restricted
+benchmark questions must never be copied into `registry/` or `data/`; the
+registry stores provenance, license and scoring metadata only.
+
+Extension notes (future offline similarity hooks, keep deterministic and
+network-free): local BM25 or locally generated embeddings may rank candidates
+before the deterministic Jaccard/fingerprint score; new normalization layers
+belong in `textnorm.py`; embeddings must run locally and must not call an
+external model service. Overlap matches remain review signals, not legal or
+validity determinations.
 """
 
 from __future__ import annotations
@@ -61,7 +73,9 @@ def _external_row(record: dict[str, Any], index: int) -> dict[str, Any]:
     external_id = str(record.get("id") or record.get("item_id") or f"EXT-{index:05d}")
     prompt = record.get("prompt") or record.get("question")
     if not isinstance(prompt, str) or not prompt.strip():
-        raise ValueError(f"external benchmark record {external_id}: missing non-empty `prompt` or `question`")
+        raise ValueError(
+            f"external benchmark record {external_id}: missing non-empty `prompt` or `question`"
+        )
     benchmark = str(record.get("benchmark") or record.get("family") or "external")
     answer = record.get("answer")
     return {

@@ -9,19 +9,41 @@ to, without redistributing their questions.
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Iterable, Optional
+from typing import Any
 
 ALLOWED_LICENSES = {
-    "MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "CC-BY-4.0",
-    "CC-BY-SA-4.0", "CC0-1.0", "OpenRAIL", "research-only", "proprietary",
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "CC-BY-4.0",
+    "CC-BY-SA-4.0",
+    "CC0-1.0",
+    "OpenRAIL",
+    "research-only",
+    "proprietary",
     "unknown",
 }
 
-ALLOWED_SCORING = {"exact_match", "multiple_choice", "rubric", "trajectory", "code_execution", "environment_state"}
+ALLOWED_SCORING = {
+    "exact_match",
+    "multiple_choice",
+    "rubric",
+    "trajectory",
+    "code_execution",
+    "environment_state",
+}
 
-ALLOWED_RISK_TAGS = {"restricted-access", "human-subjects", "safety-sensitive", "non-commercial", "none"}
+ALLOWED_RISK_TAGS = {
+    "restricted-access",
+    "human-subjects",
+    "safety-sensitive",
+    "non-commercial",
+    "none",
+}
 ALLOWED_ACCESS = {"bundled", "download-at-runtime", "external-service", "local-only"}
 
 
@@ -33,9 +55,9 @@ class BenchmarkRecord:
     license: str
     scoring: str
     domains: tuple[str, ...]
-    source_url: Optional[str]
-    paper_url: Optional[str]
-    item_count: Optional[int]
+    source_url: str | None
+    paper_url: str | None
+    item_count: int | None
     risk_tags: tuple[str, ...]
     access: str
     notes: str
@@ -70,7 +92,7 @@ def _validate_record(item: Any, index: int) -> BenchmarkRecord:
     if not isinstance(risk_tags, list) or any(tag not in ALLOWED_RISK_TAGS for tag in risk_tags):
         raise ValueError(f"registry entry {key}: invalid risk tag in {risk_tags!r}")
 
-    def _opt_str(name: str) -> Optional[str]:
+    def _opt_str(name: str) -> str | None:
         value = item.get(name)
         if value is None:
             return None
@@ -80,7 +102,9 @@ def _validate_record(item: Any, index: int) -> BenchmarkRecord:
 
     item_count = item.get("item_count")
     if item_count is not None and (not isinstance(item_count, int) or item_count < 0):
-        raise ValueError(f"registry entry {key}: `item_count` must be a non-negative integer or null")
+        raise ValueError(
+            f"registry entry {key}: `item_count` must be a non-negative integer or null"
+        )
 
     access = _opt_str("access") or "download-at-runtime"
     if access not in ALLOWED_ACCESS:

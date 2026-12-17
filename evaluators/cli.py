@@ -14,11 +14,23 @@ from pathlib import Path
 
 from .adapters import load_external_jsonl
 from .audit import audit_dataset
+from .cost import PriceTable
 from .demo import DEMO_PRICE, build_demo_outputs
 from .loader import load_jsonl
 from .metadata import reproducibility_metadata
 from .registry import load_registry
 from .report import evaluate_offline, write_json_report
+from .runs import load_runs_jsonl
+
+
+def _build_price(args: argparse.Namespace) -> PriceTable | None:
+    if args.price_input is None and args.price_output is None and args.price_blended is None:
+        return None
+    return PriceTable(
+        input_per_million=float(args.price_input or 0.0),
+        output_per_million=float(args.price_output or 0.0),
+        blended_per_million=float(args.price_blended or 0.0),
+    )
 
 
 def parse_args() -> argparse.Namespace:
@@ -36,13 +48,55 @@ def parse_args() -> argparse.Namespace:
         "--external-benchmark",
         type=Path,
         default=None,
-        help="Optional JSONL of permitted external benchmark items for offline contamination comparison.",
+        help="Optional JSONL of permitted external benchmark items for offline contamination comparison.",  # noqa: E501
+    )
+    parser.add_argument(
+        "--runs",
+        type=Path,
+        default=None,
+        help="Optional JSONL of repeated run records grouped for reliability statistics.",
     )
     parser.add_argument(
         "--demo",
         action="store_true",
         help="Use deterministic offline stub outputs to demonstrate rubric, trajectory, "
         "failure-category and cost summaries without a real model.",
+    )
+    parser.add_argument(
+        "--price-input",
+        type=float,
+        default=None,
+        help="Optional input token price per million tokens for cost aggregation.",
+    )
+    parser.add_argument(
+        "--price-output",
+        type=float,
+        default=None,
+        help="Optional output token price per million tokens for cost aggregation.",
+    )
+    parser.add_argument(
+        "--price-blended",
+        type=float,
+        default=None,
+        help="Optional blended per-million price used when only total_tokens is recorded.",
+    )
+    parser.add_argument(
+        "--prompt-threshold",
+        type=float,
+        default=None,
+        help="Jaccard threshold for near-duplicate prompt audit (default 0.85).",
+    )
+    parser.add_argument(
+        "--answer-threshold",
+        type=float,
+        default=None,
+        help="Jaccard threshold for near-duplicate answer audit (default 0.80).",
+    )
+    parser.add_argument(
+        "--k",
+        type=int,
+        default=1,
+        help="k used for pass@k / unbiased pass@k reliability statistics.",
     )
     parser.add_argument(
         "--model-version",
@@ -61,6 +115,9 @@ def main() -> int:
     args = parse_args()
     samples = load_jsonl(args.samples)
     registry = load_registry(args.registry)
+    repeated_runs = load_runs_jsonl(args.runs) if args.runs is not None else None
+    price = DEMO_PRICE if args.demo else _build_price(args)
+
     # Offline dry run: answers and traces are placeholders; graders plug in real
     # model outputs before scoring. The report records coverage and structure.
     if args.demo:
@@ -71,7 +128,9 @@ def main() -> int:
             traces,
             failures,
             runs,
-            DEMO_PRICE,
+            price,
+            repeated_runs=repeated_runs,
+            k=args.k,
             model_version=args.model_version,
             vcs_commit=args.vcs_commit,
         )
@@ -80,6 +139,9 @@ def main() -> int:
         summary = evaluate_offline(
             samples,
             answers,
+            price=price,
+            repeated_runs=repeated_runs,
+            k=args.k,
             model_version=args.model_version,
             vcs_commit=args.vcs_commit,
         )
@@ -94,13 +156,20 @@ def main() -> int:
         ),
         "summary": summary.to_dict(),
     }
+    if repeated_runs is not None:
+        payload["reliability"] = summary.reliability
     if args.audit_out is not None:
         external_items = (
             load_external_jsonl(args.external_benchmark)
             if args.external_benchmark is not None
             else None
         )
-        audit = audit_dataset(samples, external_items=external_items)
+        audit_kwargs: dict[str, object] = {"external_items": external_items}
+        if args.prompt_threshold is not None:
+            audit_kwargs["near_threshold"] = args.prompt_threshold
+        if args.answer_threshold is not None:
+            audit_kwargs["external_answer_threshold"] = args.answer_threshold
+        audit = audit_dataset(samples, **audit_kwargs)
         args.audit_out.parent.mkdir(parents=True, exist_ok=True)
         args.audit_out.write_text(
             json.dumps(audit, ensure_ascii=False, indent=2, sort_keys=True),

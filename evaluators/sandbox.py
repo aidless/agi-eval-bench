@@ -89,7 +89,7 @@ class StubCodeSandboxRunner:
             filesystem_isolated=True,
             supports_timeout=True,
             supports_memory_limit=True,
-            notes=("No subprocess, network access, or filesystem mutation in stub mode.",),
+            notes=("No subprocess, network access, or filesystem mutation in stub mode."),
         )
 
     def _check_task(self, task: CodeTask) -> None:

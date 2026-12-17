@@ -12,6 +12,7 @@ import argparse
 import json
 from pathlib import Path
 
+from .adapters import load_external_jsonl
 from .audit import audit_dataset
 from .demo import DEMO_PRICE, build_demo_outputs
 from .loader import load_jsonl
@@ -30,6 +31,12 @@ def parse_args() -> argparse.Namespace:
         type=Path,
         default=None,
         help="Write the sample audit (duplication/coverage/placeholder) to this JSON path.",
+    )
+    parser.add_argument(
+        "--external-benchmark",
+        type=Path,
+        default=None,
+        help="Optional JSONL of permitted external benchmark items for offline contamination comparison.",
     )
     parser.add_argument(
         "--demo",
@@ -88,7 +95,12 @@ def main() -> int:
         "summary": summary.to_dict(),
     }
     if args.audit_out is not None:
-        audit = audit_dataset(samples)
+        external_items = (
+            load_external_jsonl(args.external_benchmark)
+            if args.external_benchmark is not None
+            else None
+        )
+        audit = audit_dataset(samples, external_items=external_items)
         args.audit_out.parent.mkdir(parents=True, exist_ok=True)
         args.audit_out.write_text(
             json.dumps(audit, ensure_ascii=False, indent=2, sort_keys=True),
@@ -102,6 +114,8 @@ def main() -> int:
             "exact_duplicate_groups": len(audit["exact_duplicate_groups"]),
             "near_duplicate_pairs": len(audit["near_duplicate_pairs"]),
             "near_duplicate_answer_pairs": len(audit["near_duplicate_answer_pairs"]),
+            "contamination_exact_count": audit["contamination_exact_count"],
+            "contamination_near_count": audit["contamination_near_count"],
         }
     print(json.dumps(payload, ensure_ascii=False, indent=2))
     return 0

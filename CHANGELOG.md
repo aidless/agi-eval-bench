@@ -64,3 +64,21 @@ locally, uses no LLM judge and makes no network calls.
 - Schema–loader consistency test keeping schema enums in lock step with loader
   constants; schema documents the new trajectory requirement fields.
 - Contamination extension notes recorded for future offline similarity hooks.
+
+### Added — Offline statistics, dev tooling, sample balance and boundaries
+
+- `evaluators/stats.py`: deterministic pass rate, Wilson score interval,
+  per-model comparison summary and sample-size note; stdlib only, no random
+  sampling or network access.
+- Dev optional dependencies (`pytest`, `ruff`, `pytest-cov`, `mypy`) in
+  `pyproject.toml`; coverage run/report configuration and mypy settings; CI
+  test job installs dev extras and runs pytest with offline coverage.
+- Five builder samples added to the previously thin factuality, efficiency,
+  reasoning, awareness and robustness domains; dataset rebuilds deterministically
+  to 65 samples with audit `error = 0`, `warning = 0`.
+- `docs/contamination-boundary.md`: fixture shape, comparison signals, hard
+  offline boundaries and reusable offline CLI usage; no restricted benchmark
+  questions are copied.
+- README offline report JSON snippet (labelled stub data), sample-count updates,
+  and a note that Git tags and repository topics are remote settings rather than
+  tracked files.

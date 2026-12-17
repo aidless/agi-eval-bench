@@ -5,7 +5,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-
 from evaluators.adapters import external_item_to_sample, load_external_jsonl
 from evaluators.loader import load_jsonl
 
@@ -55,7 +54,10 @@ def test_unsupported_family_rejected() -> None:
 
 def test_load_external_jsonl(tmp_path: Path) -> None:
     source = tmp_path / "records.jsonl"
-    source.write_text('{"id":"R-1","family":"rag","question":"cite chunk","answer":"supported"}\n', encoding="utf-8")
+    source.write_text(
+        '{"id":"R-1","family":"rag","question":"cite chunk","answer":"supported"}\n',
+        encoding="utf-8",
+    )
     records = load_external_jsonl(source)
     assert len(records) == 1
     sample = external_item_to_sample(records[0], "local-rag")

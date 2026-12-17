@@ -1,0 +1,3 @@
+{"resource_id": "res-img-01", "modality": "image", "role": "input", "ref": "fixtures/media/img-01.png", "mime_type": "image/png", "metadata": {"placeholder": true, "note": "descriptor only; no media bytes are shipped in this offline fixture"}}
+{"resource_id": "res-aud-01", "modality": "audio", "role": "reference", "ref": "fixtures/media/aud-01.wav", "mime_type": "audio/wav", "metadata": {"placeholder": true, "note": "descriptor only; no media bytes are shipped in this offline fixture"}}
+{"resource_id": "res-doc-01", "modality": "document", "role": "expected", "ref": "fixtures/media/doc-01.pdf", "mime_type": "application/pdf", "metadata": {"placeholder": true, "note": "descriptor only; no media bytes are shipped in this offline fixture"}}

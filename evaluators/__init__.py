@@ -2,7 +2,13 @@
 
 from .adapters import convert_records, external_item_to_sample, load_external_jsonl
 from .benchmark_readers import load_benchmark_jsonl, load_gsm8k_jsonl, load_humaneval_jsonl
-from .grading import GradeResult, grade_environment_state, grade_exact_match, grade_sample_answer
+from .grading import (
+    GradeResult,
+    diff_state_snapshots,
+    grade_environment_state,
+    grade_exact_match,
+    grade_sample_answer,
+)
 from .loader import Sample, load_jsonl, sample_by_id
 from .multimodal import MediaResource, sample_modalities, validate_multimodal_resources
 from .registry import BenchmarkRecord, load_registry
@@ -44,6 +50,7 @@ __all__ = [
     "classify_failure",
     "convert_records",
     "default_runner_factory",
+    "diff_state_snapshots",
     "evaluate_offline",
     "external_item_to_sample",
     "grade_environment_state",

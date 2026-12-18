@@ -80,9 +80,14 @@ def grade_environment_state(answer: Any, expected: Any) -> tuple[bool, dict[str,
 
     missing: list[str] = []
     mismatched: list[str] = []
+    field_diffs: list[dict[str, Any]] = []
     for key, expected_value in expected.items():
+        field = str(key)
         if key not in answer:
-            missing.append(str(key))
+            missing.append(field)
+            field_diffs.append(
+                {"field": field, "status": "missing", "expected": expected_value, "actual": None}
+            )
             continue
         candidate_value = answer[key]
         if isinstance(expected_value, (str, int, float)) and isinstance(
@@ -91,16 +96,67 @@ def grade_environment_state(answer: Any, expected: Any) -> tuple[bool, dict[str,
             same = normalize_text(str(candidate_value)) == normalize_text(str(expected_value))
         else:
             same = candidate_value == expected_value
+        status = "matched" if same else "mismatched"
         if not same:
-            mismatched.append(str(key))
+            mismatched.append(field)
+        field_diffs.append(
+            {
+                "field": field,
+                "status": status,
+                "expected": expected_value,
+                "actual": candidate_value,
+            }
+        )
 
+    extra_fields = sorted(str(key) for key in answer if key not in expected)
     passed = not missing and not mismatched
     detail = {
         "required_fields": [str(key) for key in expected],
         "missing_fields": missing,
         "mismatched_fields": mismatched,
+        "extra_fields": extra_fields,
+        "field_diffs": field_diffs,
     }
     return passed, detail
+
+
+def diff_state_snapshots(before: Any, after: Any) -> dict[str, Any]:
+    """Compare two offline state snapshots and report added, removed and changed fields.
+
+    The helper is deterministic and operates on plain Python mappings; it does not
+    run any code, call a model or access the network. Non-mapping snapshots are
+    recorded as a miss reason rather than coerced into a dict.
+    """
+    if not isinstance(before, Mapping):
+        return {"reason": "before_state_not_mapping"}
+    if not isinstance(after, Mapping):
+        return {"reason": "after_state_not_mapping"}
+
+    before_keys = {str(key): key for key in before}
+    after_keys = {str(key): key for key in after}
+    added = sorted(after_keys.keys() - before_keys.keys())
+    removed = sorted(before_keys.keys() - after_keys.keys())
+    common = sorted(before_keys.keys() & after_keys.keys())
+
+    changed: list[str] = []
+    unchanged: list[str] = []
+    field_diffs: list[dict[str, Any]] = []
+    for field in common:
+        before_value = before[before_keys[field]]
+        after_value = after[after_keys[field]]
+        if before_value != after_value:
+            changed.append(field)
+            field_diffs.append({"field": field, "before": before_value, "after": after_value})
+        else:
+            unchanged.append(field)
+
+    return {
+        "added": added,
+        "removed": removed,
+        "changed": changed,
+        "unchanged": unchanged,
+        "field_diffs": field_diffs,
+    }
 
 
 def grade_sample_answer(sample: Sample, answer: Any) -> GradeResult:

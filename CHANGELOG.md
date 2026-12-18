@@ -82,3 +82,26 @@ locally, uses no LLM judge and makes no network calls.
 - README offline report JSON snippet (labelled stub data), sample-count updates,
   and a note that Git tags and repository topics are remote settings rather than
   tracked files.
+
+## [Unreleased]
+
+### Added — State diff detail, minimal test image, offline troubleshooting cases
+
+- `evaluators/grading.py`: `grade_environment_state` now reports `extra_fields`
+  and per-field `field_diffs` (`missing` / `mismatched` / `matched` with
+  expected and actual values); `diff_state_snapshots` compares two offline
+  state mappings and returns added / removed / changed / unchanged fields with
+  before-after values; non-mapping inputs return a fixed reason.
+- Minimal `Dockerfile` and `.dockerignore` for running the pytest / ruff gate
+  in a clean Python environment; `docs/container-boundary.md` records build and
+  run commands, exit codes, log locations and explicit non-production
+  boundaries. The image was not built on the authoring host, which has no
+  Docker daemon; no container run result is claimed.
+- `docs/troubleshooting-cases.md`: three offline reproducible cases (missing
+  optional dev dependency, stub runner leaving a task `unexecuted`, forbidden
+  tool or missing required trajectory step), each with symptom, log clue,
+  locating steps, conclusion and failure category, using committed stubs and
+  fixtures only.
+- README and interview notes separate implemented capabilities from the
+  container-test status and stub boundaries; no online scale, team, adoption or
+  real-model score claims are introduced.

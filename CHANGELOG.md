@@ -105,3 +105,18 @@ locally, uses no LLM judge and makes no network calls.
 - README and interview notes separate implemented capabilities from the
   container-test status and stub boundaries; no online scale, team, adoption or
   real-model score claims are introduced.
+
+### Added — Optimization roadmap and documentation number alignment
+
+- `docs/optimization-roadmap.md`: P0–P3 prioritized plan covering snapshot-diff
+  trajectory attribution, recursive nested-state diff, real runner adapter
+  boundary, coverage-threshold / mypy CI decision, thin-domain sample
+  reinforcement, repeated-run reliability and small-sample notes, reserved
+  cost fields, permitted-copy contamination workflow, report observability,
+  and CLI/documentation consistency. Each entry records existing capability,
+  honest boundary, planned action, test/evidence and interview phrasing;
+  planned items are not described as implemented.
+- README and interview notes align the verified local baseline: 65 samples,
+  easy 20 / medium 24 / hard 21, rubric 45 / exact_match 7 / environment_state
+  7 / trajectory 6, 134 pytest items; CI runs ruff plus pytest-cov, while
+  mypy remains a local optional dev extra outside the CI gate.

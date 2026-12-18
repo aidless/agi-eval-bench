@@ -29,13 +29,13 @@ data/samples.jsonl ──► loader.py（枚举/字段校验，Sample 记录）
 
 ## 当前版本包含
 
-- **65 条离线 JSONL 样本**（`data/samples.jsonl`，由 `scripts/build_samples.py` 可复现生成），覆盖 8 个领域：推理迁移、groundedness、工具使用、长程规划、自我认知、对抗鲁棒性、事实一致性、效率资源；难度覆盖 easy / medium / hard，每条都有可判定答案、具体 rubric 和 cost_profile。
+- **65 条离线 JSONL 样本**（`data/samples.jsonl`，由 `scripts/build_samples.py` 可复现生成），覆盖 8 个领域：推理迁移、groundedness、工具使用、长程规划、自我认知、对抗鲁棒性、事实一致性、效率资源；难度 easy 20 / medium 24 / hard 21；答案类型 rubric 45、exact_match 7、environment_state 7、trajectory 6；每条都有可判定答案、具体 rubric 和 cost_profile。
 - **外部基准注册表**（`registry/external_benchmarks.jsonl`）：MMLU-Pro、GPQA Diamond、GSM8K、MATH、HumanEval、MBPP、SWE-bench Verified、AgentBench、IFEval、TruthfulQA、本地 RAG 样本、LongBench，仅记录 provenance / license / scoring / risk 元数据。
 - **校验与评分**：样本 schema 校验（`evaluators/loader.py`）、注册表元数据校验（`evaluators/registry.py`）、规则 rubric 加权评分（`evaluators/rubric.py`）、`exact_match` 与 `environment_state` 离线评分（`evaluators/grading.py`，含缺失/不匹配/多余字段明细与前后状态快照对比辅助函数）、轨迹步骤/工具/重复调用与 RAG 检索 / MCP 调用 / 多轮 turn 检查、离线汇总报告（`evaluators/report.py`）、样本审计与外部污染比对（`evaluators/audit.py`、`evaluators/contamination.py`）。
 - **可靠性与成本**（`evaluators/reliability.py`、`evaluators/cost.py`）：pass@1 / pass@k / stable@k、无偏 pass@k 估计器、失败恢复、重复工具调用、token/耗时汇总，以及按输入/输出单价计算的总成本与每元正确成本；重复跑记录由 `evaluators/runs.py` 从本地 JSONL 分组加载。
 - **离线统计**（`evaluators/stats.py`）：pass rate、Wilson 置信区间、跨模型对比汇总与样本量提示；纯 stdlib、确定性、无随机采样，区间仅作为本地离线描述性估计。
 - **归一化转换**（`transforms/normalize.py`、`evaluators/textnorm.py`）：文本、数字、列表规范化与确定性 token 重叠工具。
-- **JSON Schema**（`schema/sample.schema.json`）描述样本结构；`tests/` 覆盖 loader、registry、rubric、grading、轨迹、报告、审计、可靠性、成本、沙箱边界、多模态夹具与 schema 一致性。
+- **JSON Schema**（`schema/sample.schema.json`）描述样本结构；`tests/` 共 **134 项 pytest**，覆盖 loader、registry、rubric、grading、轨迹、报告、审计、可靠性、成本、离线统计、沙箱边界、多模态夹具与 schema 一致性。CI 的 lint job 运行 `ruff check` 与 `ruff format --check`；test job 安装 dev extras 后运行 pytest 与 pytest-cov 离线覆盖率；`mypy` 属于 dev extras 中的本地可选类型检查，未配置为 CI 步骤。
 
 ## 目录
 
@@ -64,7 +64,7 @@ evaluators/
   cli.py                            命令行离线报告入口
 transforms/normalize.py              答案归一化
 scripts/build_samples.py             样本集可复现构建脚本
-docs/                                补充说明（容器边界、排查案例、污染边界、多模态夹具、面试/多轮笔记）
+docs/                                补充说明（优化路线、容器边界、排查案例、污染边界、多模态夹具、面试/多轮笔记）
 Dockerfile                           最小离线测试运行镜像（非生产部署；见 docs/container-boundary.md）
 .dockerignore                         镜像构建排除缓存、报告与版本目录
 tests/                               pytest 门禁与离线夹具
@@ -78,7 +78,7 @@ tests/fixtures/media_resources.jsonl   多模态资源描述符夹具（无媒�
 pip install -e .
 pytest -q
 
-# 生成离线覆盖率报告（占位答案；真实模型输出接入后再评分）
+# 生成离线 JSON 报告（占位桩答案；真实模型输出接入后再评分）；覆盖率由 pytest --cov 生成
 python -m evaluators.cli --out reports/offline-report.json
 
 # 同时生成样本审计报告（重复题、占位答案、cost_profile、覆盖缺口、领域平衡）
@@ -172,6 +172,7 @@ docker run --rm agi-eval-bench
 
 - 版本号与变更记录维护在 `CHANGELOG.md`；本地不生成 Git tag，tag 与 GitHub topics、仓库描述属于远端仓库设置，需在 GitHub 页面上配置，仓库文件内不记录线上采用量或团队信息。
 - 污染比对的边界、夹具形状与复用方式见 `docs/contamination-boundary.md`。
+- 后续优化项的优先级分层、已有能力、诚实边界与测试证据见 `docs/optimization-roadmap.md`；计划项在落地前不作为已实现功能引用。
 
 ## 污染比对算法与扩展备注
 

@@ -15,7 +15,7 @@
 
 - **65 条**离线 JSONL 样本（`data/samples.jsonl`，由 `scripts/build_samples.py` 可复现生成）。
 - 覆盖 8 个领域；难度 easy 20、medium 24、hard 21。
-- 答案类型分布：rubric 45、environment_state 7、trajectory 6、exact_match 7。
+- 答案类型分布：rubric 45、exact_match 7、environment_state 7、trajectory 6。
 - 每条样本包含：`prompt`、`context`、`resources`、`expected`、`rubric`、`trajectory_requirements`、`metadata`、`cost_profile`。
 - 外部基准注册表只保存来源、许可、评分口径和风险标签，不复制受限基准的原始题目。
 
@@ -127,7 +127,8 @@ Review / trajectory 类任务的指令中允许出现标签词（例如 grounded
 
 - **134 项 pytest**，覆盖 loader、registry、rubric、grading（environment_state 字段明细与状态快照对比）、轨迹、报告、CLI 端到端、审计、外部污染比对、可靠性、成本、离线统计（pass rate、Wilson 区间、跨模型对比、样本量提示）、沙箱边界、多模态夹具、schema 一致性、适配器、基准读取器、接口契约与可复现元数据；`tests/fixtures/external_benchmark_items.jsonl` 提供小型合成外部副本样例，覆盖精确重叠、近重复重叠与无关记录。
 - 离线排查案例整理在 `docs/troubleshooting-cases.md`（依赖缺失、stub 未执行、禁用工具 / 缺失必需轨迹步骤）；容器测试镜像边界见 `docs/container-boundary.md`。
-- CI 流程：安装包 → pytest → 离线报告 smoke → 审计报告 smoke。
+- CI 流程：lint job 运行 `ruff check` 与 `ruff format --check`；test job 安装 dev extras 后运行 pytest 与 pytest-cov 离线覆盖率，再跑离线报告 smoke 与审计报告 smoke。`mypy` 在 dev extras 中，属本地可选类型检查，未配置为 CI 步骤。
+- 后续优化方向与分层计划（快照归因、嵌套递归 diff、runner 适配器、覆盖率 / mypy 门禁决策、薄领域样本、可靠性小样本、成本字段预留、污染副本流程、报告可观测性）见 `docs/optimization-roadmap.md`；计划项在落地前不表述为已完成能力。
 - 样本构建脚本可复现：重新生成的 `samples.jsonl` 与已提交版本逐字节一致。
 - 可复现元数据（`evaluators/metadata.py`）：报告与 CLI 输出记录代码版本、样本集版本、来源、许可证、固定随机种子，以及可选的外部模型版本和代码提交号；每条样本的 metadata 也写入生成种子，便于把结果回溯到具体样本集、模型和代码修订。
 

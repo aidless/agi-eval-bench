@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from .cost import PriceTable, summarize_cost
-from .grading import grade_sample_answer
+from .grading import diff_state_snapshots, grade_sample_answer
 from .loader import Sample
 from .metadata import dataset_fingerprint, reproducibility_metadata
 from .reliability import aggregate, summarize_dataset
@@ -84,6 +84,7 @@ def evaluate_offline(
     runs: Mapping[str, Mapping[str, Any]] | None = None,
     price: PriceTable | None = None,
     repeated_runs: Mapping[str, Sequence[Mapping[str, Any]]] | None = None,
+    state_snapshots: Mapping[str, Mapping[str, Any]] | None = None,
     k: int = 1,
     model_version: str | None = None,
     vcs_commit: str | None = None,
@@ -101,6 +102,7 @@ def evaluate_offline(
     failure_records = failure_records or {}
     runs = runs or {}
     repeated_runs = repeated_runs or {}
+    state_snapshots = state_snapshots or {}
 
     for sample in sample_list:
         summary.total += 1
@@ -165,6 +167,13 @@ def evaluate_offline(
             else [],
             "failure_category": failure_category,
         }
+        snapshot = state_snapshots.get(sample.sample_id)
+        if isinstance(snapshot, Mapping) and "before" in snapshot and "after" in snapshot:
+            detail["state_snapshot_diff"] = diff_state_snapshots(
+                snapshot["before"], snapshot["after"]
+            )
+        else:
+            detail["state_snapshot_diff"] = None
         if run_record is not None:
             detail["run"] = {
                 "passed": bool(run_record.get("passed", False)),

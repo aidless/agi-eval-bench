@@ -25,6 +25,35 @@ def test_evaluate_offline_produces_summary() -> None:
     assert len(summary.details) == 65
 
 
+def test_state_snapshot_diff_attached_by_sample_id_and_unknown_ids_ignored() -> None:
+    samples = load_jsonl(DATA)
+    answers = {sample.sample_id: "answer" for sample in samples}
+    first_id, second_id = samples[0].sample_id, samples[1].sample_id
+    state_snapshots = {
+        first_id: {
+            "before": {"status": "open", "retries": 1},
+            "after": {"status": "closed", "retries": 1},
+        },
+        "not-a-known-sample": {"before": {}, "after": {"x": 1}},
+    }
+    summary = evaluate_offline(samples, answers, state_snapshots=state_snapshots)
+    by_id = {detail["sample_id"]: detail for detail in summary.details}
+
+    first_diff = by_id[first_id]["state_snapshot_diff"]
+    assert first_diff is not None
+    assert first_diff["changed"] == ["status"]
+    assert first_diff["unchanged"] == ["retries"]
+    # Samples without a snapshot record, and unknown snapshot ids, stay empty.
+    assert by_id[second_id]["state_snapshot_diff"] is None
+
+
+def test_report_defaults_state_snapshot_diff_to_none_without_snapshots() -> None:
+    samples = load_jsonl(DATA)
+    answers = {sample.sample_id: "answer" for sample in samples}
+    summary = evaluate_offline(samples, answers)
+    assert all(detail["state_snapshot_diff"] is None for detail in summary.details)
+
+
 def test_write_json_report_roundtrip(tmp_path: Path) -> None:
     samples = load_jsonl(DATA)
     answers = {sample.sample_id: "answer" for sample in samples}

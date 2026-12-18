@@ -118,5 +118,24 @@ locally, uses no LLM judge and makes no network calls.
   planned items are not described as implemented.
 - README and interview notes align the verified local baseline: 65 samples,
   easy 20 / medium 24 / hard 21, rubric 45 / exact_match 7 / environment_state
-  7 / trajectory 6, 134 pytest items; CI runs ruff plus pytest-cov, while
+  7 / trajectory 6, 146 pytest items; CI runs ruff plus pytest-cov, while
   mypy remains a local optional dev extra outside the CI gate.
+
+### Added — Offline nested-state diff, run-record schema validation, report snapshot wiring
+
+- `evaluators/grading.py`: `diff_state_snapshots` recursively expands Mapping
+  and list differences into leaf-level paths in `nested_diffs` (added /
+  removed / changed / type_mismatch with before-after values); top-level field
+  lists and `field_diffs` shape stay backward compatible.
+- `evaluators/runs.py`: record schema validation checks the sample id, boolean
+  `passed`, positive `run` index, non-negative token / `elapsed_ms` numbers and
+  list `trajectory`; `evaluators/reliability.py` reuses the field validator in
+  `summarize_runs`. Missing optional fields remain allowed; malformed records
+  raise `ValueError` instead of being silently coerced.
+- `evaluators/report.py`: per-sample `state_snapshot_diff` attaches the snapshot
+  diff by sample id; unknown snapshot ids are ignored and samples without a
+  snapshot record keep `None`. Step-level trajectory attribution remains a
+  planned item, not a completed long-horizon attribution feature.
+- Tests cover nested dict / list order and length changes, type mismatch, empty
+  containers, record field-type rejection, empty run sets, snapshot mounting
+  and unknown-id handling; local baseline updated to 146 pytest items.

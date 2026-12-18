@@ -120,12 +120,78 @@ def grade_environment_state(answer: Any, expected: Any) -> tuple[bool, dict[str,
     return passed, detail
 
 
+def _leaf_diff(before: Any, after: Any, path: str) -> list[dict[str, Any]]:
+    """Recursively diff mappings and lists into leaf-level path differences."""
+    if isinstance(before, Mapping) and isinstance(after, Mapping):
+        diffs: list[dict[str, Any]] = []
+        keys = sorted({str(key) for key in before} | {str(key) for key in after})
+        for key in keys:
+            before_key = next((candidate for candidate in before if str(candidate) == key), None)
+            after_key = next((candidate for candidate in after if str(candidate) == key), None)
+            child_path = f"{path}.{key}" if path else key
+            if before_key is None:
+                diffs.append(
+                    {
+                        "path": child_path,
+                        "status": "added",
+                        "before": None,
+                        "after": after[after_key],
+                    }
+                )
+            elif after_key is None:
+                diffs.append(
+                    {
+                        "path": child_path,
+                        "status": "removed",
+                        "before": before[before_key],
+                        "after": None,
+                    }
+                )
+            else:
+                diffs.extend(_leaf_diff(before[before_key], after[after_key], child_path))
+        return diffs
+
+    if isinstance(before, list) and isinstance(after, list):
+        diffs = []
+        for index in range(max(len(before), len(after))):
+            child_path = f"{path}[{index}]"
+            if index >= len(before):
+                diffs.append(
+                    {"path": child_path, "status": "added", "before": None, "after": after[index]}
+                )
+            elif index >= len(after):
+                diffs.append(
+                    {
+                        "path": child_path,
+                        "status": "removed",
+                        "before": before[index],
+                        "after": None,
+                    }
+                )
+            else:
+                diffs.extend(_leaf_diff(before[index], after[index], child_path))
+        return diffs
+
+    both_number = (
+        not isinstance(before, bool)
+        and not isinstance(after, bool)
+        and isinstance(before, (int, float))
+        and isinstance(after, (int, float))
+    )
+    if type(before) is not type(after) and not both_number:
+        return [{"path": path, "status": "type_mismatch", "before": before, "after": after}]
+    if before != after:
+        return [{"path": path, "status": "changed", "before": before, "after": after}]
+    return []
+
+
 def diff_state_snapshots(before: Any, after: Any) -> dict[str, Any]:
     """Compare two offline state snapshots and report added, removed and changed fields.
 
     The helper is deterministic and operates on plain Python mappings; it does not
     run any code, call a model or access the network. Non-mapping snapshots are
-    recorded as a miss reason rather than coerced into a dict.
+    recorded as a miss reason rather than coerced into a dict. Mappings and lists
+    inside a field are expanded to leaf-level paths in ``nested_diffs``.
     """
     if not isinstance(before, Mapping):
         return {"reason": "before_state_not_mapping"}
@@ -141,12 +207,15 @@ def diff_state_snapshots(before: Any, after: Any) -> dict[str, Any]:
     changed: list[str] = []
     unchanged: list[str] = []
     field_diffs: list[dict[str, Any]] = []
+    nested_diffs: list[dict[str, Any]] = []
     for field in common:
         before_value = before[before_keys[field]]
         after_value = after[after_keys[field]]
-        if before_value != after_value:
+        leaves = _leaf_diff(before_value, after_value, field)
+        if leaves:
             changed.append(field)
             field_diffs.append({"field": field, "before": before_value, "after": after_value})
+            nested_diffs.extend(leaves)
         else:
             unchanged.append(field)
 
@@ -156,6 +225,7 @@ def diff_state_snapshots(before: Any, after: Any) -> dict[str, Any]:
         "changed": changed,
         "unchanged": unchanged,
         "field_diffs": field_diffs,
+        "nested_diffs": nested_diffs,
     }
 
 

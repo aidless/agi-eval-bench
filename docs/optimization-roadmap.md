@@ -25,7 +25,7 @@
 - **已有能力**：`pyproject.toml` 配置了 coverage 运行与报告（`branch = true`、`show_missing = true`）；`mypy` 声明在 `[project.optional-dependencies] dev` 中；CI test job 通过 `pytest -q --cov=evaluators --cov-report=term` 生成离线覆盖率报告。
 - **诚实边界**：当前 CI 只有 lint job（`ruff check`、`ruff format --check`）和 test job（pytest + pytest-cov）；**mypy 未配置为 CI 步骤**，本机也未安装 mypy；覆盖率目前只输出报告，没有设置硬性下限阈值。
 - **优化动作（计划）**：先在本地让 `mypy evaluators` 全量通过并补齐类型标注；再评估是否把 mypy 加入 CI、是否给关键模块设置覆盖率下限阈值；阈值选取需以现有测试覆盖基线为依据，不为达标而弱化测试断言。
-- **对应测试 / 证据**：`.github/workflows/ci.yml` 的 lint 与 test job；`pyproject.toml` 的 `[tool.coverage]` 与 `[tool.mypy]` 段；现有 pytest 套件（134 项）作为覆盖率统计对象。
+- **对应测试 / 证据**：`.github/workflows/ci.yml` 的 lint 与 test job；`pyproject.toml` 的 `[tool.coverage]` 与 `[tool.mypy]` 段；现有 pytest 套件（146 项）作为覆盖率统计对象。
 - **面试表述**：“类型检查和覆盖率是可选 dev 门禁；当前 CI 拦截 ruff 与 pytest，mypy 是本地可选步骤，是否进 CI 是一个基于覆盖率基线和类型标注完整度的工程决策，我不会把它说成已经在 CI 中强制。”
 
 ### R2 README / CLI 演示命令与文档口径一致性
@@ -46,29 +46,29 @@
 
 ## P1 — 评分与归因深化（纯离线）
 
-### R4 状态快照差异接入完整轨迹归因链路
+### R4 状态快照差异接入报告 detail（轨迹步骤归因仍为计划）
 
-- **已有能力**：`diff_state_snapshots(before, after)` 是纯函数离线辅助，输出 `added` / `removed` / `changed` / `unchanged`、字段前后值与 `field_diffs`；非 Mapping 输入返回固定 reason；`tests/test_grading.py` 覆盖各分支。
-- **诚实边界**：当前快照对比是独立辅助函数，结果尚未挂接到报告的轨迹步骤归因段；它不替代轨迹步骤级校验，也不执行被测代码。
-- **优化动作（计划）**：把快照 diff 接入 `report.py` 的轨迹归因输出，按轨迹步骤关联对应 before / after 状态，使状态变化可定位到具体步骤与字段；保持纯函数、无模型调用，新增归因关联测试覆盖匹配、缺失与无法关联三类情况。
-- **对应测试 / 证据**：`evaluators/grading.py`、`evaluators/report.py`；`tests/test_grading.py` 快照用例；后续新增的轨迹归因关联测试。
-- **面试表述**：“快照对比先作为可单测的纯函数落地；下一步是把字段级变化接到轨迹步骤归因上，当前阶段不会声称报告已经包含这层关联。”
+- **已有能力**：`diff_state_snapshots(before, after)` 是纯函数离线辅助，输出 `added` / `removed` / `changed` / `unchanged`、字段前后值与 `field_diffs`；`report.py` 按 sample id 把快照 diff 挂到每条 detail 的 `state_snapshot_diff`，无快照记录或缺少 before / after 时为 `None`，未知 sample id 的快照记录被忽略。
+- **诚实边界**：当前只完成样本级 detail 挂载；快照 diff 尚未关联到具体轨迹步骤，不构成完整长程轨迹归因；辅助函数不替代轨迹步骤级校验，也不执行被测代码。
+- **优化动作（计划）**：后续把字段级变化按轨迹步骤关联到 before / after 状态，使状态变化可定位到具体步骤；保持纯函数、无模型调用，归因关联测试覆盖匹配、缺失与无法关联三类情况。
+- **对应测试 / 证据**：`evaluators/grading.py`、`evaluators/report.py`；`tests/test_grading.py` 快照用例；`tests/test_report.py` 中按 sample id 挂载与未知 id 忽略用例。
+- **面试表述**：“快照 diff 先作为可单测纯函数落地，并在报告 detail 里按样本挂载；步骤级轨迹归因是下一步，当前不会声称已经完成完整长程归因。”
 
-### R5 嵌套状态结构递归 diff
+### R5 嵌套状态结构递归 diff（已落地叶子路径差异）
 
-- **已有能力**：`grade_environment_state` 对顶层字段输出 `missing` / `mismatched` / `matched` 与 `extra_fields`；嵌套结构当前按整体相等性比较，不做递归语义合并。
-- **诚实边界**：嵌套 dict / list 内的字段级差异目前不会展开到叶子路径；现有比较沿用标量规范化规则，未提供层级化路径定位。
-- **优化动作（计划）**：为 Mapping 与序列实现递归 diff，输出带层级路径的叶子级差异（新增 / 移除 / 变更 / 未变），保留当前顶层行为作为回退；嵌套顺序、类型不匹配与空容器边界都要有测试；不做跨结构语义猜测合并。
-- **对应测试 / 证据**：`tests/test_grading.py` 现有状态断言；后续嵌套 dict / list 递归差异用例。
-- **面试表述**：“递归 diff 是状态归因的细化项：先把顶层字段比较做稳，再展开到叶子路径；当前版本的边界是嵌套结构按相等性整体比较。”
+- **已有能力**：`diff_state_snapshots` 对 Mapping 与 list 递归展开到叶子路径，`nested_diffs` 记录路径、状态（`added` / `removed` / `changed` / `type_mismatch`）与前后值；覆盖嵌套 dict 字段、列表索引顺序与长度增减、标量类型不匹配、相等空容器；顶层 `added` / `removed` / `changed` / `unchanged` 与 `field_diffs` 形状保持不变。
+- **诚实边界**：递归 diff 只做结构相等性比较，不做跨结构语义合并；嵌套路径目前输出在快照辅助函数内，尚未接入报告的步骤级归因。
+- **优化动作（计划）**：后续把嵌套叶子路径随 R4 的步骤级归因一起接入报告；补充更深层嵌套与混合容器边界用例；不引入模型判断或网络归一化。
+- **对应测试 / 证据**：`tests/test_grading.py` 嵌套 dict、列表顺序 / 长度、类型不匹配、空容器用例；`evaluators/grading.py` 的 `_leaf_diff` 递归辅助。
+- **面试表述**：“递归 diff 先把 Mapping / list 展开到带路径的叶子级差异，顶层接口保持兼容；语义合并和步骤归因仍属后续计划。”
 
-### R6 重复跑可靠性指标与小样本提示强化
+### R6 重复跑记录 schema 校验与可靠性小样本提示
 
-- **已有能力**：`reliability.py` 汇总 pass@1、pass@k、stable@k 与无偏 pass@k 估计器；`stats.py` 输出 pass rate、Wilson 置信区间、跨模型对比汇总与样本量提示；样本量阈值为 30，低于阈值附小样本说明；`runs.py` 从本地 JSONL 分组加载重复跑记录。
-- **诚实边界**：置信区间是离线描述性估计，不代表线上稳定性；重复跑记录依赖调用方提供本地 JSONL，仓库内不附带真实模型的多次运行结果。
-- **优化动作（计划）**：校验重复跑记录 schema（样本 id、run 序号、成绩、失败类别齐全）；小样本场景在报告中固定输出样本量与阈值提示；补充不同 run 数下稳定性指标的离线测试；区间宽度解读规则写入报告元数据说明。
-- **对应测试 / 证据**：`tests/test_stats.py`、`tests/test_reliability.py`（或对应可靠性测试文件）、`tests/` 中 runs 加载用例；`evaluators/stats.py`、`evaluators/reliability.py`。
-- **面试表述**：“可靠性指标建立在本地重复跑记录上；小样本时必须伴随样本量提示，Wilson 区间只是离线参考，不被解读为生产稳定性结论。”
+- **已有能力**：`runs.py` 的 `validate_run_record` / `validate_run_fields` 校验 sample id、`passed` 布尔、`run` 正整数序号、token 与 `elapsed_ms` 非负数值、`trajectory` 列表类型；`reliability.py` 汇总 pass@1、pass@k、stable@k 与无偏 pass@k 估计器；`stats.py` 输出 pass rate、Wilson 置信区间、跨模型对比汇总与样本量提示，阈值为 30。
+- **诚实边界**：置信区间是离线描述性估计，不代表线上稳定性；重复跑记录依赖调用方提供本地 JSONL，仓库内不附带真实模型的多次运行结果；schema 校验只检查字段类型与存在性，不校验业务语义完备性。
+- **优化动作（计划）**：小样本场景在报告中固定输出样本量与阈值提示；补充不同 run 数下稳定性指标的离线测试；区间宽度解读规则写入报告元数据说明；记录 schema 可在后续导出为显式 JSON Schema。
+- **对应测试 / 证据**：`tests/test_runs.py` 字段类型拒绝与可选字段省略用例；`tests/test_reliability.py` 空 runs 与字段类型错误用例；`tests/test_stats.py`；`evaluators/runs.py`、`evaluators/reliability.py`、`evaluators/stats.py`。
+- **面试表述**：“可靠性指标建立在本地重复跑记录上；记录先过类型 schema 校验，小样本时必须伴随样本量提示，Wilson 区间只是离线参考，不被解读为生产稳定性结论。”
 
 ## P2 — 接入外部真实对象后落地（当前仅计划）
 
@@ -117,6 +117,6 @@
 ## 现状核对基线（本地离线运行）
 
 - 样本：65 条；难度 easy 20、medium 24、hard 21；答案类型 rubric 45、exact_match 7、environment_state 7、trajectory 6。
-- 测试：134 项 pytest；门禁另含 `ruff check .` 与 `ruff format --check .`。
+- 测试：146 项 pytest；门禁另含 `ruff check .` 与 `ruff format --check .`。
 - CI：lint job 运行 ruff lint / format；test job 安装 dev extras 后运行 pytest 与 pytest-cov 离线覆盖率；mypy 为 dev extras 中的本地可选类型检查，未进入 CI 步骤。
 - 上述数字以本地仓库当前提交的实测结果为准；路线条目在落地后应回到本节更新对应基线。

@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .cost import PriceTable, estimate_cost
+from .runs import validate_run_fields
 
 RunRecord = Mapping[str, Any]
 
@@ -108,6 +109,7 @@ def summarize_runs(
     details: list[dict[str, Any]] = []
 
     for index, record in enumerate(runs):
+        validate_run_fields(record, index)
         ok = bool(record.get("passed", False))
         passed_flags.append(ok)
         trace_tools = _tool_calls(record)

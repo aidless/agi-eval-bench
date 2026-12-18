@@ -105,6 +105,49 @@ def test_state_snapshot_diff_handles_removed_fields_and_non_mapping_inputs() -> 
     assert diff_state_snapshots({}, "not-a-dict")["reason"] == "after_state_not_mapping"
 
 
+def test_snapshot_diff_expands_nested_mapping_to_leaf_paths() -> None:
+    before = {"config": {"timeout": 10, "retries": 2}, "status": "open"}
+    after = {"config": {"timeout": 10, "retries": 3}, "status": "open"}
+    diff = diff_state_snapshots(before, after)
+    assert diff["changed"] == ["config"]
+    assert diff["unchanged"] == ["status"]
+    leaves = {leaf["path"]: leaf for leaf in diff["nested_diffs"]}
+    assert leaves["config.retries"]["status"] == "changed"
+    assert leaves["config.retries"]["before"] == 2
+    assert leaves["config.retries"]["after"] == 3
+    assert "config.timeout" not in leaves
+
+
+def test_snapshot_diff_reports_list_order_and_length_changes() -> None:
+    before = {"tags": ["x", "y"]}
+    after = {"tags": ["y", "x", "z"]}
+    diff = diff_state_snapshots(before, after)
+    assert diff["changed"] == ["tags"]
+    leaves = {leaf["path"]: leaf for leaf in diff["nested_diffs"]}
+    assert leaves["tags[0]"]["status"] == "changed"
+    assert leaves["tags[1]"]["status"] == "changed"
+    assert leaves["tags[2]"]["status"] == "added"
+    assert leaves["tags[2]"]["before"] is None
+
+
+def test_snapshot_diff_flags_type_mismatch_leaf() -> None:
+    diff = diff_state_snapshots({"count": 1}, {"count": "1"})
+    leaf = diff["nested_diffs"][0]
+    assert leaf["path"] == "count"
+    assert leaf["status"] == "type_mismatch"
+    assert leaf["before"] == 1
+    assert leaf["after"] == "1"
+
+
+def test_snapshot_diff_treats_equal_empty_containers_as_unchanged() -> None:
+    before = {"items": [], "meta": {}}
+    after = {"items": [], "meta": {}}
+    diff = diff_state_snapshots(before, after)
+    assert diff["unchanged"] == ["items", "meta"]
+    assert diff["changed"] == []
+    assert diff["nested_diffs"] == []
+
+
 def test_environment_state_rejects_non_mapping_inputs() -> None:
     passed, detail = grade_environment_state("plan saved", {"plan_saved": True})
     assert passed is False

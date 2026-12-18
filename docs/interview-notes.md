@@ -119,13 +119,13 @@ Review / trajectory 类任务的指令中允许出现标签词（例如 grounded
 ## 5. 可靠性与失败归因（`reliability.py` + `report.py`）
 
 - 汇总 pass@1、pass@k、stable@k，并实现无偏 pass@k 估计器（Chen et al. 2021）。
-- 记录失败后恢复次数、重复工具调用次数、token 与耗时汇总。
+- 记录失败后恢复次数、重复工具调用次数、token 与耗时汇总；重复跑记录先过字段 schema 校验（`passed` 布尔、`run` 序号、token / `elapsed_ms` 数值、`trajectory` 列表），缺省可选字段放行，类型错误直接报错。
 - 保留逐 run 的 details 记录：样本 ID、领域、难度、任务类型、rubric 得分、轨迹校验结果与失败类别。
 - 报告层把失败按领域、任务类型、难度分组，并汇总轨迹违规类型（步数不符、缺必需工具、使用禁用工具、工具重复调用），便于先定位问题集中在哪类样本和轨迹环节。
 
 ## 6. 测试与质量门禁
 
-- **134 项 pytest**，覆盖 loader、registry、rubric、grading（environment_state 字段明细与状态快照对比）、轨迹、报告、CLI 端到端、审计、外部污染比对、可靠性、成本、离线统计（pass rate、Wilson 区间、跨模型对比、样本量提示）、沙箱边界、多模态夹具、schema 一致性、适配器、基准读取器、接口契约与可复现元数据；`tests/fixtures/external_benchmark_items.jsonl` 提供小型合成外部副本样例，覆盖精确重叠、近重复重叠与无关记录。
+- **146 项 pytest**，覆盖 loader、registry、rubric、grading（environment_state 字段明细、状态快照对比与嵌套递归 diff）、轨迹、报告、CLI 端到端、审计、外部污染比对、可靠性、成本、离线统计（pass rate、Wilson 区间、跨模型对比、样本量提示）、沙箱边界、多模态夹具、schema 一致性、适配器、基准读取器、接口契约与可复现元数据；`tests/fixtures/external_benchmark_items.jsonl` 提供小型合成外部副本样例，覆盖精确重叠、近重复重叠与无关记录。
 - 离线排查案例整理在 `docs/troubleshooting-cases.md`（依赖缺失、stub 未执行、禁用工具 / 缺失必需轨迹步骤）；容器测试镜像边界见 `docs/container-boundary.md`。
 - CI 流程：lint job 运行 `ruff check` 与 `ruff format --check`；test job 安装 dev extras 后运行 pytest 与 pytest-cov 离线覆盖率，再跑离线报告 smoke 与审计报告 smoke。`mypy` 在 dev extras 中，属本地可选类型检查，未配置为 CI 步骤。
 - 后续优化方向与分层计划（快照归因、嵌套递归 diff、runner 适配器、覆盖率 / mypy 门禁决策、薄领域样本、可靠性小样本、成本字段预留、污染副本流程、报告可观测性）见 `docs/optimization-roadmap.md`；计划项在落地前不表述为已完成能力。

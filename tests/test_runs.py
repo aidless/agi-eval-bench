@@ -55,3 +55,32 @@ def test_load_runs_jsonl_reads_and_groups_records(tmp_path: Path) -> None:
 def test_load_runs_jsonl_missing_file_raises(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError):
         load_runs_jsonl(tmp_path / "absent.jsonl")
+
+
+def test_group_runs_accepts_record_with_optional_fields_omitted() -> None:
+    grouped = group_runs([{"sample_id": "A"}])
+    assert grouped["A"] == [{"sample_id": "A"}]
+
+
+def test_group_runs_rejects_non_boolean_passed() -> None:
+    with pytest.raises(ValueError, match="`passed` must be a boolean"):
+        group_runs([{"sample_id": "A", "passed": "yes"}])
+
+
+def test_group_runs_rejects_invalid_run_index() -> None:
+    with pytest.raises(ValueError, match="`run` must be a positive run index"):
+        group_runs([{"sample_id": "A", "run": 0}])
+    with pytest.raises(ValueError, match="`run` must be a positive run index"):
+        group_runs([{"sample_id": "A", "run": "first"}])
+
+
+def test_group_runs_rejects_non_numeric_token_and_elapsed() -> None:
+    with pytest.raises(ValueError, match="`total_tokens` must be a non-negative number"):
+        group_runs([{"sample_id": "A", "total_tokens": -3}])
+    with pytest.raises(ValueError, match="`elapsed_ms` must be a non-negative number"):
+        group_runs([{"sample_id": "A", "elapsed_ms": "120"}])
+
+
+def test_group_runs_rejects_non_list_trajectory() -> None:
+    with pytest.raises(ValueError, match="`trajectory` must be a list"):
+        group_runs([{"sample_id": "A", "trajectory": {"tool": "search"}}])

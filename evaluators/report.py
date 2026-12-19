@@ -168,12 +168,24 @@ def evaluate_offline(
             "failure_category": failure_category,
         }
         snapshot = state_snapshots.get(sample.sample_id)
+        trace_steps = traces.get(sample.sample_id) or []
+        diff: dict[str, Any] | None = None
+        step_index: int | None = None
+        step_attribution: dict[str, Any] | None = None
         if isinstance(snapshot, Mapping) and "before" in snapshot and "after" in snapshot:
-            detail["state_snapshot_diff"] = diff_state_snapshots(
-                snapshot["before"], snapshot["after"]
-            )
-        else:
-            detail["state_snapshot_diff"] = None
+            diff = diff_state_snapshots(snapshot["before"], snapshot["after"])
+            raw_index = snapshot.get("step_index")
+            if (
+                isinstance(raw_index, int)
+                and not isinstance(raw_index, bool)
+                and isinstance(trace_steps, Sequence)
+                and 0 <= raw_index < len(trace_steps)
+            ):
+                step_index = raw_index
+                step_attribution = {str(step_index): diff}
+        detail["state_snapshot_diff"] = diff
+        detail["state_snapshot_step_index"] = step_index
+        detail["state_snapshot_step_attribution"] = step_attribution
         if run_record is not None:
             detail["run"] = {
                 "passed": bool(run_record.get("passed", False)),

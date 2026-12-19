@@ -4,6 +4,30 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), and the project tracks
 semantic versioning.
 
+## [Unreleased]
+
+### Added — Snapshot step-index attribution, CLI/docs parity test, thin-domain samples
+
+- `evaluators/report.py`: snapshot records accept an optional `step_index`; a
+  valid in-range index attaches the diff to the matching trajectory step in
+  `state_snapshot_step_attribution`; missing, out-of-range or unknown-id
+  records are ignored for step attribution while the sample-level diff
+  remains. This is single-step association, not full long-horizon trajectory
+  attribution.
+- `evaluators/cli.py`: the parser is exposed via `build_parser()`; new offline
+  test `tests/test_cli_docs.py` cross-checks README CLI flags against the
+  argparse parser in both directions. README examples were added for previously
+  undocumented flags; CLI behavior did not change.
+- `scripts/build_samples.py`: samples S-066 … S-072 reinforce
+  `reliability.factuality`, `efficiency.resource`, `reasoning.transfer`,
+  `awareness.self` and `robustness.adversarial`; rebuilt `data/samples.jsonl`
+  passes schema validation, builder hash determinism and the audit zero-error /
+  zero-warning gate.
+- Local baseline: 72 samples (easy 22 / medium 28 / hard 22; rubric 49 /
+  exact_match 10 / environment_state 7 / trajectory 6), 151 pytest items;
+  `ruff check` and `ruff format --check` pass offline. No network, no LLM
+  judge, and no Docker or live-model result is claimed.
+
 ## [0.1.0] - 2026-12-17
 
 First offline baseline release. All evaluation logic is deterministic, runs

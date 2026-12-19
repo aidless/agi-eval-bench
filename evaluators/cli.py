@@ -33,7 +33,7 @@ def _build_price(args: argparse.Namespace) -> PriceTable | None:
     )
 
 
-def parse_args() -> argparse.Namespace:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Offline agi-eval-bench report generator")
     parser.add_argument("--samples", type=Path, default=Path("data/samples.jsonl"))
     parser.add_argument("--registry", type=Path, default=Path("registry/external_benchmarks.jsonl"))
@@ -108,7 +108,11 @@ def parse_args() -> argparse.Namespace:
         default=None,
         help="Code revision (VCS commit) recorded in report metadata.",
     )
-    return parser.parse_args()
+    return parser
+
+
+def parse_args() -> argparse.Namespace:
+    return build_parser().parse_args()
 
 
 def main() -> int:

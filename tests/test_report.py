@@ -17,12 +17,12 @@ def test_evaluate_offline_produces_summary() -> None:
     answers = {sample.sample_id: "quartz feldspar reference source" for sample in samples}
     traces = {sample.sample_id: [{"tool": "search"}] for sample in samples}
     summary = evaluate_offline(samples, answers, traces)
-    assert summary.total == 65
+    assert summary.total == len(samples)
     assert summary.by_domain
     assert summary.by_difficulty
     assert summary.by_task_type
     assert summary.trajectory_total >= 0
-    assert len(summary.details) == 65
+    assert len(summary.details) == len(samples)
 
 
 def test_state_snapshot_diff_attached_by_sample_id_and_unknown_ids_ignored() -> None:
@@ -54,6 +54,71 @@ def test_report_defaults_state_snapshot_diff_to_none_without_snapshots() -> None
     assert all(detail["state_snapshot_diff"] is None for detail in summary.details)
 
 
+def test_snapshot_step_index_attaches_diff_to_matching_trajectory_step() -> None:
+    samples = load_jsonl(DATA)
+    first_id = samples[0].sample_id
+    traces = {first_id: [{"tool": "search"}, {"tool": "verify"}]}
+    state_snapshots = {
+        first_id: {
+            "before": {"status": "open", "retries": 1},
+            "after": {"status": "closed", "retries": 1},
+            "step_index": 1,
+        }
+    }
+    summary = evaluate_offline(samples, {}, traces=traces, state_snapshots=state_snapshots)
+    detail = next(d for d in summary.details if d["sample_id"] == first_id)
+
+    assert detail["state_snapshot_step_index"] == 1
+    assert detail["state_snapshot_step_attribution"] is not None
+    attached = detail["state_snapshot_step_attribution"]["1"]
+    assert attached["changed"] == ["status"]
+    # Sample-level diff remains available alongside the step-level attachment.
+    assert detail["state_snapshot_diff"] == attached
+
+
+def test_snapshot_without_step_index_keeps_sample_level_diff_only() -> None:
+    samples = load_jsonl(DATA)
+    first_id = samples[0].sample_id
+    state_snapshots = {first_id: {"before": {"x": 1}, "after": {"x": 2}}}
+    summary = evaluate_offline(samples, {}, state_snapshots=state_snapshots)
+    detail = next(d for d in summary.details if d["sample_id"] == first_id)
+
+    assert detail["state_snapshot_diff"] is not None
+    assert detail["state_snapshot_step_index"] is None
+    assert detail["state_snapshot_step_attribution"] is None
+
+
+def test_snapshot_out_of_range_step_index_is_ignored_for_step_attribution() -> None:
+    samples = load_jsonl(DATA)
+    first_id = samples[0].sample_id
+    traces = {first_id: [{"tool": "search"}, {"tool": "verify"}]}
+    state_snapshots = {
+        first_id: {
+            "before": {"x": 1},
+            "after": {"x": 2},
+            "step_index": 5,
+        }
+    }
+    summary = evaluate_offline(samples, {}, traces=traces, state_snapshots=state_snapshots)
+    detail = next(d for d in summary.details if d["sample_id"] == first_id)
+
+    assert detail["state_snapshot_diff"] is not None
+    assert detail["state_snapshot_step_index"] is None
+    assert detail["state_snapshot_step_attribution"] is None
+
+
+def test_snapshot_unknown_sample_id_is_ignored() -> None:
+    samples = load_jsonl(DATA)
+    state_snapshots = {"unknown-id": {"before": {}, "after": {"x": 1}, "step_index": 0}}
+    summary = evaluate_offline(samples, {}, state_snapshots=state_snapshots)
+    assert all(
+        detail["state_snapshot_diff"] is None
+        and detail["state_snapshot_step_index"] is None
+        and detail["state_snapshot_step_attribution"] is None
+        for detail in summary.details
+    )
+
+
 def test_write_json_report_roundtrip(tmp_path: Path) -> None:
     samples = load_jsonl(DATA)
     answers = {sample.sample_id: "answer" for sample in samples}
@@ -64,7 +129,7 @@ def test_write_json_report_roundtrip(tmp_path: Path) -> None:
     import json
 
     payload = json.loads(report_path.read_text(encoding="utf-8"))
-    assert payload["total"] == 65
+    assert payload["total"] == len(samples)
     assert "by_domain" in payload
 
 

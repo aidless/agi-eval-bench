@@ -25,20 +25,20 @@
 - **已有能力**：`pyproject.toml` 配置了 coverage 运行与报告（`branch = true`、`show_missing = true`）；`mypy` 声明在 `[project.optional-dependencies] dev` 中；CI test job 通过 `pytest -q --cov=evaluators --cov-report=term` 生成离线覆盖率报告。
 - **诚实边界**：当前 CI 只有 lint job（`ruff check`、`ruff format --check`）和 test job（pytest + pytest-cov）；**mypy 未配置为 CI 步骤**，本机也未安装 mypy；覆盖率目前只输出报告，没有设置硬性下限阈值。
 - **优化动作（计划）**：先在本地让 `mypy evaluators` 全量通过并补齐类型标注；再评估是否把 mypy 加入 CI、是否给关键模块设置覆盖率下限阈值；阈值选取需以现有测试覆盖基线为依据，不为达标而弱化测试断言。
-- **对应测试 / 证据**：`.github/workflows/ci.yml` 的 lint 与 test job；`pyproject.toml` 的 `[tool.coverage]` 与 `[tool.mypy]` 段；现有 pytest 套件（146 项）作为覆盖率统计对象。
+- **对应测试 / 证据**：`.github/workflows/ci.yml` 的 lint 与 test job；`pyproject.toml` 的 `[tool.coverage]` 与 `[tool.mypy]` 段；现有 pytest 套件（151 项）作为覆盖率统计对象。
 - **面试表述**：“类型检查和覆盖率是可选 dev 门禁；当前 CI 拦截 ruff 与 pytest，mypy 是本地可选步骤，是否进 CI 是一个基于覆盖率基线和类型标注完整度的工程决策，我不会把它说成已经在 CI 中强制。”
 
 ### R2 README / CLI 演示命令与文档口径一致性
 
 - **已有能力**：`evaluators/cli.py` 的 argparse 参数与 README 命令已核对一致：`--samples`、`--registry`、`--out`、`--audit-out`、`--external-benchmark`、`--runs`、`--demo`、`--price-input`、`--price-output`、`--price-blended`、`--prompt-threshold`、`--answer-threshold`、`--k`、`--model-version`、`--vcs-commit`；CLI 端到端 smoke 由测试与 CI 复跑。
 - **诚实边界**：README 报告片段中的模型成绩、区间与成本数字是 `demo.py` 桩输出，只说明字段形状，不是评测证据；CLI 生成的是离线 JSON 报告，覆盖率报告由 `pytest --cov` 生成，二者不要混为一谈。
-- **优化动作（计划）**：在新增 CLI 参数或报告字段时，同步更新 README 命令示例、报告片段与面试笔记；可增加一个离线一致性测试，校验 README 出现的主要参数名都能在 argparse 中解析（参数名从 `cli.py` 读取，不硬编码预期结果）。
-- **对应测试 / 证据**：CLI 端到端测试；CI 中两条报告 smoke 命令；`docs/interview-notes.md` §6 测试与门禁小节。
+- **优化动作（已落地）**：离线一致性测试 `tests/test_cli_docs.py` 从 `cli.py` 解析真实 argparse 参数，与 README CLI 命令块中的参数双向核对；新增参数时只需同步 CLI 与 README 示例，不改评分行为。
+- **对应测试 / 证据**：CLI 端到端测试 `tests/test_cli.py`；参数一致性测试 `tests/test_cli_docs.py`；CI 中两条报告 smoke 命令；`docs/interview-notes.md` §6 测试与门禁小节。
 - **面试表述**：“文档里的命令都对应当前 CLI 参数；演示数值明确标注为桩输出，真实指标要在接入模型输出后从本地离线运行记录读取。”
 
 ### R3 样本薄领域补强与构建确定性保持
 
-- **已有能力**：65 条离线合成样本，覆盖 8 个领域；难度 easy 20 / medium 24 / hard 21；答案类型 rubric 45、exact_match 7、environment_state 7、trajectory 6；领域平衡与覆盖缺口由 `audit.py` 离线审计；builder 有确定性测试，重新生成的 `samples.jsonl` 与已提交版本逐字节一致。
+- **已有能力**：72 条离线合成样本，覆盖 8 个领域；难度 easy 22 / medium 28 / hard 22；答案类型 rubric 49、exact_match 10、environment_state 7、trajectory 6；领域平衡与覆盖缺口由 `audit.py` 离线审计；builder 有确定性测试，重新生成的 `samples.jsonl` 与已提交版本逐字节一致。本轮向 factuality、efficiency、reasoning、awareness、robustness 等偏薄领域补充了 S-066 至 S-072。
 - **诚实边界**：样本是合成离线夹具，不代表真实任务分布；当前审计结果 error = 0、warning = 0 只针对本地样本集，不能外推为公开基准覆盖充分。
 - **优化动作（计划）**：依据审计的覆盖缺口与领域占比，向偏薄领域补充可判定答案、具体 rubric 和 cost_profile 的确定性样本；新增样本必须通过 builder 哈希一致性、样本 id 唯一、schema 枚举校验与审计零告警测试后再提交。
 - **对应测试 / 证据**：builder 确定性 / 指纹测试；`tests/` 中的 loader、registry、schema 一致性与审计测试；`data/samples.jsonl` 计数与分布可由本地脚本复核。
@@ -46,13 +46,13 @@
 
 ## P1 — 评分与归因深化（纯离线）
 
-### R4 状态快照差异接入报告 detail（轨迹步骤归因仍为计划）
+### R4 状态快照差异接入报告 detail（可选 step_index 关联；完整长程归因仍为计划）
 
-- **已有能力**：`diff_state_snapshots(before, after)` 是纯函数离线辅助，输出 `added` / `removed` / `changed` / `unchanged`、字段前后值与 `field_diffs`；`report.py` 按 sample id 把快照 diff 挂到每条 detail 的 `state_snapshot_diff`，无快照记录或缺少 before / after 时为 `None`，未知 sample id 的快照记录被忽略。
-- **诚实边界**：当前只完成样本级 detail 挂载；快照 diff 尚未关联到具体轨迹步骤，不构成完整长程轨迹归因；辅助函数不替代轨迹步骤级校验，也不执行被测代码。
-- **优化动作（计划）**：后续把字段级变化按轨迹步骤关联到 before / after 状态，使状态变化可定位到具体步骤；保持纯函数、无模型调用，归因关联测试覆盖匹配、缺失与无法关联三类情况。
-- **对应测试 / 证据**：`evaluators/grading.py`、`evaluators/report.py`；`tests/test_grading.py` 快照用例；`tests/test_report.py` 中按 sample id 挂载与未知 id 忽略用例。
-- **面试表述**：“快照 diff 先作为可单测纯函数落地，并在报告 detail 里按样本挂载；步骤级轨迹归因是下一步，当前不会声称已经完成完整长程归因。”
+- **已有能力**：`diff_state_snapshots(before, after)` 是纯函数离线辅助，输出 `added` / `removed` / `changed` / `unchanged`、字段前后值与 `field_diffs`；`report.py` 按 sample id 把快照 diff 挂到每条 detail 的 `state_snapshot_diff`；快照记录可带可选 `step_index`，索引合法且落在轨迹步骤列表范围内时，diff 同时挂到 `state_snapshot_step_attribution` 对应步骤键下；缺少 step_index、索引越界或未知 sample id 只忽略步骤归因，样本级 diff 保持不变。
+- **诚实边界**：`step_index` 只把单条快照记录关联到已记录轨迹中的某一步；它不重建完整长程轨迹的状态变化链，不构成完整长程轨迹归因；辅助函数不替代轨迹步骤级校验，也不执行被测代码。
+- **优化动作（计划）**：后续把字段级变化按完整轨迹步骤序列串成前后状态链；保持纯函数、无模型调用；归因关联测试覆盖匹配、缺失、越界与未知 id 四类情况。
+- **对应测试 / 证据**：`evaluators/grading.py`、`evaluators/report.py`；`tests/test_grading.py` 快照用例；`tests/test_report.py` 中按 sample id 挂载、步骤索引匹配、缺失步骤索引、越界索引与未知 id 忽略用例。
+- **面试表述**：“快照 diff 先作为可单测纯函数落地，并在报告 detail 里按样本挂载；可选 step_index 能把 diff 关联到单个轨迹步骤，但完整长程归因是下一步，当前不会声称已经完成。”
 
 ### R5 嵌套状态结构递归 diff（已落地叶子路径差异）
 
@@ -116,7 +116,7 @@
 
 ## 现状核对基线（本地离线运行）
 
-- 样本：65 条；难度 easy 20、medium 24、hard 21；答案类型 rubric 45、exact_match 7、environment_state 7、trajectory 6。
-- 测试：146 项 pytest；门禁另含 `ruff check .` 与 `ruff format --check .`。
+- 样本：72 条；难度 easy 22、medium 28、hard 22；答案类型 rubric 49、exact_match 10、environment_state 7、trajectory 6。
+- 测试：151 项 pytest；门禁另含 `ruff check .` 与 `ruff format --check .`。
 - CI：lint job 运行 ruff lint / format；test job 安装 dev extras 后运行 pytest 与 pytest-cov 离线覆盖率；mypy 为 dev extras 中的本地可选类型检查，未进入 CI 步骤。
 - 上述数字以本地仓库当前提交的实测结果为准；路线条目在落地后应回到本节更新对应基线。

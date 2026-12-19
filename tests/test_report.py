@@ -119,6 +119,50 @@ def test_snapshot_unknown_sample_id_is_ignored() -> None:
     )
 
 
+def test_traceability_index_links_sample_to_detail_evidence() -> None:
+    samples = load_jsonl(DATA)[:3]
+    runs = {samples[0].sample_id: {"passed": True, "input_tokens": 10, "output_tokens": 5}}
+    snapshots = {samples[1].sample_id: {"before": {"x": 1}, "after": {"x": 2}}}
+    summary = evaluate_offline(samples, {}, runs=runs, state_snapshots=snapshots)
+    index = summary.traceability
+
+    first = index[samples[0].sample_id]
+    assert first["detail_index"] == 0
+    assert first["rubric_check_ids"]
+    assert first["run_record_present"] is True
+    assert first["snapshot_diff_present"] is False
+    assert first["references"]["run"] == "details[0].run"
+    assert summary.details[first["detail_index"]]["sample_id"] == samples[0].sample_id
+
+    second = index[samples[1].sample_id]
+    assert second["snapshot_diff_present"] is True
+    assert second["run_record_present"] is False
+
+    third = index[samples[2].sample_id]
+    assert third["grade_detail_present"] is False
+    assert isinstance(third["trajectory_violation_count"], int)
+    assert third["run_record_present"] is False
+    assert third["snapshot_diff_present"] is False
+
+    # Unknown record has no traceability entry.
+    assert index.get("not-a-sample-id") is None
+
+
+def test_traceability_index_survives_json_report_roundtrip(tmp_path: Path) -> None:
+    samples = load_jsonl(DATA)[:2]
+    summary = evaluate_offline(samples, {})
+    report_path = tmp_path / "report.json"
+    write_json_report(summary, report_path)
+
+    import json
+
+    payload = json.loads(report_path.read_text(encoding="utf-8"))
+    assert "traceability" in payload
+    assert set(payload["traceability"]) == {s.sample_id for s in samples}
+    entry = payload["traceability"][samples[0].sample_id]
+    assert entry["references"]["grade_detail"] == "details[0].grade_detail"
+
+
 def test_write_json_report_roundtrip(tmp_path: Path) -> None:
     samples = load_jsonl(DATA)
     answers = {sample.sample_id: "answer" for sample in samples}

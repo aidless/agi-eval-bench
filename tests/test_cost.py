@@ -2,7 +2,14 @@
 
 from __future__ import annotations
 
-from evaluators.cost import PriceTable, cost_per_correct, estimate_cost, summarize_cost
+from evaluators.cost import (
+    EXTENSION_COST_FIELDS,
+    PriceTable,
+    cost_per_correct,
+    estimate_cost,
+    summarize_cost,
+    summarize_extension_costs,
+)
 from evaluators.reliability import aggregate, summarize_runs
 
 
@@ -38,6 +45,52 @@ def test_summarize_cost_aggregates() -> None:
     assert summary["total_cost"] == 36.0
     assert summary["passed"] == 1
     assert summary["cost_per_correct"] == 36.0
+
+
+def test_extension_costs_are_absent_when_no_record_supplies_them() -> None:
+    runs = [{"passed": True}]
+    extension = summarize_extension_costs(runs)
+    assert set(extension) == set(EXTENSION_COST_FIELDS)
+    for field in EXTENSION_COST_FIELDS:
+        entry = extension[field]
+        assert entry["present"] is False
+        assert entry["recorded"] == 0
+        assert entry["missing"] == len(runs)
+        assert entry["total"] is None
+        assert entry["mean"] is None
+
+    summary = summarize_cost(runs, PriceTable(input_per_million=3.0, output_per_million=15.0))
+    assert summary["extension_cost_fields"] == list(EXTENSION_COST_FIELDS)
+    assert summary["extension_cost_note"]
+    # Token cost and cost-per-correct paths are unchanged by extension fields.
+    assert summary["total_cost"] == 0.0
+
+
+def test_extension_costs_sum_recorded_values_and_mark_missing_records() -> None:
+    runs = [
+        {"passed": True, "hardware_cost": 2.0, "human_review_cost": 5.0},
+        {"passed": False, "hardware_cost": 4.0, "retry_wait_cost": "not-a-number"},
+        {"passed": False},
+    ]
+    extension = summarize_extension_costs(runs)
+
+    hardware = extension["hardware_cost"]
+    assert hardware["present"] is True
+    assert hardware["recorded"] == 2
+    assert hardware["missing"] == 1
+    assert hardware["total"] == 6.0
+    assert hardware["mean"] == 3.0
+
+    human = extension["human_review_cost"]
+    assert human["recorded"] == 1
+    assert human["missing"] == 2
+    assert human["total"] == 5.0
+
+    retry_wait = extension["retry_wait_cost"]
+    # Non-numeric values are ignored; the field stays absent rather than guessed.
+    assert retry_wait["present"] is False
+    assert retry_wait["total"] is None
+    assert retry_wait["mean"] is None
 
 
 def test_reliability_summary_includes_cost_when_price_given() -> None:

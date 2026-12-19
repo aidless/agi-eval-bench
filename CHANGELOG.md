@@ -24,9 +24,32 @@ semantic versioning.
   passes schema validation, builder hash determinism and the audit zero-error /
   zero-warning gate.
 - Local baseline: 72 samples (easy 22 / medium 28 / hard 22; rubric 49 /
-  exact_match 10 / environment_state 7 / trajectory 6), 151 pytest items;
+  exact_match 10 / environment_state 7 / trajectory 6), 156 pytest items;
   `ruff check` and `ruff format --check` pass offline. No network, no LLM
   judge, and no Docker or live-model result is claimed.
+
+### Added — Reserved cost fields, traceability index, runner adapter contract
+
+- `evaluators/cost.py`: reserved extension cost placeholders
+  `hardware_cost`, `human_review_cost` and `retry_wait_cost` are summarized
+  per field (present / recorded / missing / total / mean). Absent or
+  non-numeric values stay None; no operational cost is estimated from token
+  counts. Existing token cost and cost-per-correct aggregation are unchanged.
+- `evaluators/report.py`: a `traceability` index maps each sample id to its
+  detail position, rubric check ids, grade-detail presence, trajectory
+  violation counts, snapshot-diff presence, run-record presence and field
+  references; the index survives the JSON report roundtrip.
+- `evaluators/sandbox.py` contract is covered by offline fake-adapter tests
+  for factory registration, capability metadata propagation and failure
+  category mapping; `docs/runner-adapter-boundary.md` records that the stub
+  executes no code and that real timeout, memory, filesystem and network
+  isolation belongs to an externally registered adapter. No real executor was
+  added.
+- mypy / coverage CI decision: mypy is not installed in the local environment,
+  so a full mypy pass cannot be verified; it remains an optional dev extra and
+  is not added to the CI gate. Coverage remains report-only with no hard
+  `fail_under` threshold; a threshold would be set only against a stable
+  measured baseline.
 
 ## [0.1.0] - 2026-12-17
 

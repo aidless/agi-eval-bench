@@ -206,3 +206,44 @@ def test_factory_custom_runner_is_selected() -> None:
     )
     validate_result(result)
     assert result.passed is True
+
+
+def test_fake_adapter_registers_with_capabilities_and_maps_failure_category() -> None:
+    class FakeAdapterRunner:
+        mode = "fake-adapter"
+
+        def __init__(self, capabilities: RunnerCapabilities | None = None) -> None:
+            self.capabilities = capabilities or RunnerCapabilities(languages=("python",))
+
+        def run(self, task: CodeTask) -> CodeResult:
+            stderr = "AssertionError: 1 != 2"
+            category = classify_failure("failed", stderr=stderr, metadata={})
+            return CodeResult(
+                task_id=task.task_id,
+                state="failed",
+                passed=False,
+                stderr=stderr,
+                failure_category=category,
+                metadata={
+                    "runner": self.mode,
+                    "capabilities": self.capabilities.__dict__,
+                },
+            )
+
+    factory = RunnerFactory()
+    factory.register(FakeAdapterRunner.mode, FakeAdapterRunner)
+    assert FakeAdapterRunner.mode in factory.available_modes()
+
+    capabilities = RunnerCapabilities(
+        languages=("python",), network_isolated=True, filesystem_isolated=True
+    )
+    runner = factory.create(FakeAdapterRunner.mode, capabilities)
+    assert runner.capabilities == capabilities
+
+    result = runner.run(
+        CodeTask(task_id="HE-7", entry_point="main", candidate_code="ok", test_code="ok")
+    )
+    validate_result(result)
+    assert result.failure_category == "assertion_failure"
+    assert result.metadata["runner"] == "fake-adapter"
+    assert result.metadata["capabilities"]["network_isolated"] is True

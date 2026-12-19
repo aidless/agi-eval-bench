@@ -39,6 +39,7 @@ class RunSummary:
     details: list[dict[str, Any]] = field(default_factory=list)
     metadata: dict[str, Any] = field(default_factory=dict)
     attribution: dict[str, Any] = field(default_factory=dict)
+    traceability: dict[str, Any] = field(default_factory=dict)
     reliability: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
@@ -57,6 +58,7 @@ class RunSummary:
             "usage": self.usage,
             "details": self.details,
             "attribution": self.attribution,
+            "traceability": self.traceability,
             "reliability": self.reliability,
         }
 
@@ -193,6 +195,24 @@ def evaluate_offline(
                 "output_tokens": run_record.get("output_tokens"),
                 "tool_calls": run_record.get("tool_calls"),
             }
+        detail_index = len(summary.details)
+        summary.traceability[sample.sample_id] = {
+            "detail_index": detail_index,
+            "domain": sample.domain,
+            "rubric_check_ids": [check.get("id") for check in sample.rubric],
+            "grade_detail_present": detail["grade_detail"] is not None,
+            "trajectory_violation_count": len(detail["trajectory_violations"]),
+            "trajectory_step_violation_count": len(detail["trajectory_step_violations"]),
+            "snapshot_diff_present": detail["state_snapshot_diff"] is not None,
+            "run_record_present": "run" in detail,
+            "references": {
+                "grade_detail": f"details[{detail_index}].grade_detail",
+                "trajectory_violations": f"details[{detail_index}].trajectory_violations",
+                "trajectory_step_violations": f"details[{detail_index}].trajectory_step_violations",
+                "state_snapshot_diff": f"details[{detail_index}].state_snapshot_diff",
+                "run": f"details[{detail_index}].run",
+            },
+        }
         summary.details.append(detail)
 
     if rubric_scores:

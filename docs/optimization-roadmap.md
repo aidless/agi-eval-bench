@@ -23,9 +23,9 @@
 ### R1 覆盖率阈值与 mypy 门禁是否进入 CI
 
 - **已有能力**：`pyproject.toml` 配置了 coverage 运行与报告（`branch = true`、`show_missing = true`）；`mypy` 声明在 `[project.optional-dependencies] dev` 中；CI test job 通过 `pytest -q --cov=evaluators --cov-report=term` 生成离线覆盖率报告。
-- **诚实边界**：当前 CI 只有 lint job（`ruff check`、`ruff format --check`）和 test job（pytest + pytest-cov）；**mypy 未配置为 CI 步骤**，本机也未安装 mypy；覆盖率目前只输出报告，没有设置硬性下限阈值。
+- **诚实边界**：当前 CI 只有 lint job（`ruff check`、`ruff format --check`）和 test job（pytest + pytest-cov）；**mypy 未配置为 CI 步骤**。本轮复核本机未安装 mypy，无法验证 `mypy evaluators` 全量通过，因此不强行把 mypy 加入 CI；覆盖率目前只输出报告，`pyproject.toml` 未设置 `fail_under` 硬性下限阈值。
 - **优化动作（计划）**：先在本地让 `mypy evaluators` 全量通过并补齐类型标注；再评估是否把 mypy 加入 CI、是否给关键模块设置覆盖率下限阈值；阈值选取需以现有测试覆盖基线为依据，不为达标而弱化测试断言。
-- **对应测试 / 证据**：`.github/workflows/ci.yml` 的 lint 与 test job；`pyproject.toml` 的 `[tool.coverage]` 与 `[tool.mypy]` 段；现有 pytest 套件（151 项）作为覆盖率统计对象。
+- **对应测试 / 证据**：`.github/workflows/ci.yml` 的 lint 与 test job；`pyproject.toml` 的 `[tool.coverage]` 与 `[tool.mypy]` 段；现有 pytest 套件（156 项）作为覆盖率统计对象。
 - **面试表述**：“类型检查和覆盖率是可选 dev 门禁；当前 CI 拦截 ruff 与 pytest，mypy 是本地可选步骤，是否进 CI 是一个基于覆盖率基线和类型标注完整度的工程决策，我不会把它说成已经在 CI 中强制。”
 
 ### R2 README / CLI 演示命令与文档口径一致性
@@ -74,10 +74,10 @@
 
 ### R7 真实 runner 适配器边界与隔离契约
 
-- **已有能力**：`sandbox.py` 定义 `CodeTask`、`CodeResult`、runner `Protocol`、`RunnerFactory` 与状态机；`StubCodeSandboxRunner` 固定返回 `unexecuted`，不启动子进程、shell、网络或文件变更；失败类别由 `classify_failure` 归一。
-- **诚实边界**：stub 不执行任何候选代码；超时、内存、文件系统与网络隔离必须由单独注册的 runner 适配器在隔离环境中实现，仓库内目前没有真实执行器。
-- **优化动作（计划）**：为后续真实容器 / microvm 适配器约定注册接口与失败类别映射测试；适配器接入后，契约测试覆盖超时、内存超限、网络拒绝、环境缺失与正常执行结果；隔离能力由适配器运行环境保证，不在离线模块内模拟。
-- **对应测试 / 证据**：`tests/test_sandbox_boundary.py` stub 边界用例；`evaluators/sandbox.py` 协议与分类器；后续适配器注册与隔离失败类别测试。
+- **已有能力**：`sandbox.py` 定义 `CodeTask`、`CodeResult`、runner `Protocol`、`RunnerCapabilities`、`RunnerFactory` 与状态机；`StubCodeSandboxRunner` 固定返回 `unexecuted`，不启动子进程、shell、网络或文件变更；失败类别由 `classify_failure` 归一，`validate_result` 校验状态与类别一致性；离线 fake 适配器测试覆盖注册、能力元数据与失败类别映射。
+- **诚实边界**：stub 不执行任何候选代码；fake 适配器只返回固定结果，不证明运行时隔离；超时、内存、文件系统与网络隔离必须由单独注册的 runner 适配器在隔离环境中实现，仓库内目前没有真实执行器。
+- **优化动作（计划）**：离线注册、能力元数据与类别映射契约已由 fake-runner 测试覆盖；后续真实容器 / microvm 适配器接入后，契约测试再覆盖超时、内存超限、网络拒绝、环境缺失与正常执行结果；隔离能力由适配器运行环境保证，不在离线模块内模拟。
+- **对应测试 / 证据**：`tests/test_sandbox_boundary.py` stub 边界用例；`tests/test_contract_interfaces.py` fake 适配器注册、能力元数据与失败类别映射用例；`docs/runner-adapter-boundary.md` 契约边界说明；`evaluators/sandbox.py` 协议、工厂与分类器。
 - **面试表述**：“离线模块只定义契约和状态机，执行隔离留给外部 runner 适配器；stub 的 `unexecuted` 结果不能被统计成候选代码的运行时错误或超时失败。”
 
 ### R8 污染比对对接真实许可基准副本的流程
@@ -117,6 +117,6 @@
 ## 现状核对基线（本地离线运行）
 
 - 样本：72 条；难度 easy 22、medium 28、hard 22；答案类型 rubric 49、exact_match 10、environment_state 7、trajectory 6。
-- 测试：151 项 pytest；门禁另含 `ruff check .` 与 `ruff format --check .`。
+- 测试：156 项 pytest；门禁另含 `ruff check .` 与 `ruff format --check .`。
 - CI：lint job 运行 ruff lint / format；test job 安装 dev extras 后运行 pytest 与 pytest-cov 离线覆盖率；mypy 为 dev extras 中的本地可选类型检查，未进入 CI 步骤。
 - 上述数字以本地仓库当前提交的实测结果为准；路线条目在落地后应回到本节更新对应基线。

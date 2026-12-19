@@ -35,7 +35,7 @@ data/samples.jsonl ──► loader.py（枚举/字段校验，Sample 记录）
 - **可靠性与成本**（`evaluators/reliability.py`、`evaluators/cost.py`）：pass@1 / pass@k / stable@k、无偏 pass@k 估计器、失败恢复、重复工具调用、token/耗时汇总，以及按输入/输出单价计算的总成本与每元正确成本；重复跑记录由 `evaluators/runs.py` 从本地 JSONL 分组加载。
 - **离线统计**（`evaluators/stats.py`）：pass rate、Wilson 置信区间、跨模型对比汇总与样本量提示；纯 stdlib、确定性、无随机采样，区间仅作为本地离线描述性估计。
 - **归一化转换**（`transforms/normalize.py`、`evaluators/textnorm.py`）：文本、数字、列表规范化与确定性 token 重叠工具。
-- **JSON Schema**（`schema/sample.schema.json`）描述样本结构；`tests/` 共 **151 项 pytest**，覆盖 loader、registry、rubric、grading、轨迹、报告、CLI 端到端与参数一致性、审计、可靠性、成本、离线统计、沙箱边界、多模态夹具与 schema 一致性。CI 的 lint job 运行 `ruff check` 与 `ruff format --check`；test job 安装 dev extras 后运行 pytest 与 pytest-cov 离线覆盖率；`mypy` 属于 dev extras 中的本地可选类型检查，未配置为 CI 步骤。
+- **JSON Schema**（`schema/sample.schema.json`）描述样本结构；`tests/` 共 **156 项 pytest**，覆盖 loader、registry、rubric、grading、轨迹、报告（含追溯索引）、CLI 端到端与参数一致性、审计、可靠性、成本（含预留扩展字段）、离线统计、沙箱边界与适配器契约、多模态夹具与 schema 一致性。CI 的 lint job 运行 `ruff check` 与 `ruff format --check`；test job 安装 dev extras 后运行 pytest 与 pytest-cov 离线覆盖率；`mypy` 属于 dev extras 中的本地可选类型检查，未配置为 CI 步骤。
 
 ## 目录
 
@@ -51,8 +51,8 @@ evaluators/
   runs.py                           重复跑记录分组与本地 JSONL 加载
   reliability.py                    pass@1/pass@k/stable@k、无偏 pass@k、失败恢复
   stats.py                          pass rate、Wilson 区间、跨模型对比与样本量提示
-  cost.py                           输入/输出单价、总成本与每元正确成本
-  report.py                         离线汇总报告（答案分数、归因、可靠性、成本用量）
+  cost.py                           输入/输出单价、总成本、每元正确成本与预留扩展成本字段
+  report.py                         离线汇总报告（答案分数、追溯索引、归因、可靠性、成本用量）
   demo.py                           离线桩输出，演示评分/轨迹/成本完整链路
   audit.py                          样本重复/占位/空 rubric/覆盖/泄漏/领域平衡审计
   contamination.py                  外部基准本地副本 prompt/答案污染比对
@@ -64,7 +64,7 @@ evaluators/
   cli.py                            命令行离线报告入口
 transforms/normalize.py              答案归一化
 scripts/build_samples.py             样本集可复现构建脚本
-docs/                                补充说明（优化路线、容器边界、排查案例、污染边界、多模态夹具、面试/多轮笔记）
+docs/                                补充说明（优化路线、容器边界、runner 适配器边界、排查案例、污染边界、多模态夹具、面试/多轮笔记）
 Dockerfile                           最小离线测试运行镜像（非生产部署；见 docs/container-boundary.md）
 .dockerignore                         镜像构建排除缓存、报告与版本目录
 tests/                               pytest 门禁与离线夹具
@@ -129,7 +129,7 @@ docker run --rm agi-eval-bench
 - **exact_match 样本**：标量候选经文本/数字规范化后与期望答案比较；非标量候选或缺期望答案记为不通过。
 - **environment_state 样本**：候选状态 dict 与期望 dict 逐字段比较，输出缺失字段、不匹配字段、候选多余字段与逐字段状态明细；`diff_state_snapshots` 提供前后两次状态快照的离线对比（新增 / 移除 / 变更 / 未变字段）；旧版字符串型期望答案回退到关键词 rubric 检查。
 - **轨迹检查**：校验最少/最多步数、必需工具、禁用工具、单工具最大重复调用，以及必需步骤类型（`action` / `retrieval` / `mcp` / `turn`）、必需 MCP 服务器、turn 数量与检索步数；违规带步骤索引归因。
-- **报告**：按领域、难度、任务类型汇总样本数与平均分；答案分数、轨迹步骤违规归因、失败类别计数、成本汇总（总成本、每元正确成本）和平均 token / 工具调用用量一并进入离线报告；`reports/offline-report.json` 为机器可读结果。
+- **报告**：按领域、难度、任务类型汇总样本数与平均分；答案分数、轨迹步骤违规归因、失败类别计数、成本汇总（总成本、每元正确成本）和平均 token / 工具调用用量一并进入离线报告；`traceability` 索引把 sample_id 映射到 detail 位置、rubric 检查 id、grade_detail、违规、快照 diff 与 run 记录引用；扩展成本字段（`hardware_cost`、`human_review_cost`、`retry_wait_cost`）仅记录运行方提供的数值，缺失为 None，不从 token 成本估算；`reports/offline-report.json` 为机器可读结果。
 
 ### 离线报告片段（示意桩数据，非评测证据）
 

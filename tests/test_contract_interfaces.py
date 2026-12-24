@@ -247,3 +247,167 @@ def test_fake_adapter_registers_with_capabilities_and_maps_failure_category() ->
     assert result.failure_category == "assertion_failure"
     assert result.metadata["runner"] == "fake-adapter"
     assert result.metadata["capabilities"]["network_isolated"] is True
+
+
+def test_stub_runner_rejects_network_enabled_task_on_non_isolated_runner() -> None:
+    runner = StubCodeSandboxRunner(
+        RunnerCapabilities(languages=("python",), network_isolated=False)
+    )
+    task = CodeTask(
+        task_id="HE-8",
+        entry_point="main",
+        candidate_code="ok",
+        test_code="ok",
+        network_enabled=True,
+    )
+    with pytest.raises(ValueError, match="controlled networking"):
+        runner.run(task)
+
+
+def test_stub_runner_requires_filesystem_isolation_contract() -> None:
+    runner = StubCodeSandboxRunner(
+        RunnerCapabilities(languages=("python",), filesystem_isolated=False)
+    )
+    task = CodeTask(task_id="HE-9", entry_point="main", candidate_code="ok", test_code="ok")
+    with pytest.raises(ValueError, match="isolated filesystem contract"):
+        runner.run(task)
+
+
+def test_classifier_falls_back_to_unknown_without_hint() -> None:
+    # States other than passed / timeout / unexecuted / failed with no stderr or
+    # metadata hint fall back to `unknown` instead of a guessed category.
+    assert classify_failure("queued", stderr="ValueError: unexpected state") == "unknown"
+
+
+def test_classifier_reads_metadata_reason_and_hint() -> None:
+    assert classify_failure("failed", metadata={"reason": "memory_exceeded"}) == "memory_exceeded"
+    assert classify_failure("failed", metadata={"reason": "network_denied"}) == "network_denied"
+    assert (
+        classify_failure("failed", metadata={"failure_hint": "environment missing"})
+        == "environment_missing"
+    )
+
+
+def test_factory_rejects_empty_mode() -> None:
+    factory = RunnerFactory()
+    with pytest.raises(ValueError, match="runner mode must be a non-empty string"):
+        factory.register("   ", lambda: None)
+
+
+@pytest.mark.parametrize(
+    "task, match",
+    [
+        (
+            CodeTask(task_id="", entry_point="main", candidate_code="ok", test_code="ok"),
+            "non-empty `task_id`",
+        ),
+        (
+            CodeTask(task_id="HE-10", entry_point="", candidate_code="ok", test_code="ok"),
+            "non-empty `entry_point`",
+        ),
+        (
+            CodeTask(task_id="HE-11", entry_point="main", candidate_code="", test_code="ok"),
+            "non-empty `candidate_code`",
+        ),
+        (
+            CodeTask(
+                task_id="HE-12",
+                entry_point="main",
+                candidate_code="ok",
+                test_code="ok",
+                timeout_ms=0,
+            ),
+            "`timeout_ms` must be positive",
+        ),
+        (
+            CodeTask(
+                task_id="HE-13",
+                entry_point="main",
+                candidate_code="ok",
+                test_code="ok",
+                memory_mb=0,
+            ),
+            "`memory_mb` must be positive",
+        ),
+    ],
+)
+def test_code_task_validation_rejects_invalid_limits(task: CodeTask, match: str) -> None:
+    with pytest.raises(ValueError, match=match):
+        validate_code_task(task)
+
+
+def test_result_rejects_unsupported_state() -> None:
+    with pytest.raises(ValueError, match="unsupported sandbox state"):
+        validate_result(CodeResult(task_id="HE-14", state="draining", passed=False))
+
+
+def test_result_rejects_unsupported_failure_category() -> None:
+    with pytest.raises(ValueError, match="unsupported failure category"):
+        validate_result(
+            CodeResult(
+                task_id="HE-15",
+                state="failed",
+                passed=False,
+                failure_category="crashed",
+            )
+        )
+
+
+def test_result_failure_state_requires_non_none_category() -> None:
+    with pytest.raises(ValueError, match="requires a non-`none` failure category"):
+        validate_result(
+            CodeResult(task_id="HE-16", state="timeout", passed=False, failure_category="none")
+        )
+
+
+def test_passed_result_must_have_none_failure_category() -> None:
+    with pytest.raises(ValueError, match="passed result must have failure_category `none`"):
+        validate_result(
+            CodeResult(
+                task_id="HE-17",
+                state="passed",
+                passed=True,
+                failure_category="assertion_failure",
+            )
+        )
+
+
+def test_multimodal_non_object_record_rejected() -> None:
+    with pytest.raises(ValueError, match="entry must be an object"):
+        validate_multimodal_resources(["not-an-object"])
+
+
+def test_multimodal_missing_required_field_rejected() -> None:
+    record = {
+        "resource_id": "img-1",
+        "modality": "image",
+        "role": "input",
+        "mime_type": "image/png",
+    }
+    with pytest.raises(ValueError, match="must be a non-empty string"):
+        validate_multimodal_resources([record])
+
+
+def test_multimodal_unsupported_role_rejected() -> None:
+    record = {
+        "resource_id": "img-1",
+        "modality": "image",
+        "role": "viewer",
+        "ref": "local://assets/fig-1.png",
+        "mime_type": "image/png",
+    }
+    with pytest.raises(ValueError, match="unsupported role"):
+        validate_multimodal_resources([record])
+
+
+def test_multimodal_metadata_must_be_object() -> None:
+    record = {
+        "resource_id": "img-1",
+        "modality": "image",
+        "role": "input",
+        "ref": "local://assets/fig-1.png",
+        "mime_type": "image/png",
+        "metadata": ["placeholder"],
+    }
+    with pytest.raises(ValueError, match="`metadata` must be an object"):
+        validate_multimodal_resources([record])

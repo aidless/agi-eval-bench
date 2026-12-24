@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "agi-eval-bench offline repeated-run record",
+  "description": "Contract documentation for one execution record of an evaluation sample. This file describes the plain Python validation rules implemented in evaluators/runs.py; it is not loaded by any runtime validator and no jsonschema dependency is required. The evaluators keep plain Python validation in runs.py.",
+  "type": "object",
+  "required": ["sample_id"],
+  "properties": {
+    "sample_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Non-empty identifier of the evaluated sample. The Python validator also accepts the `id` field as an alias for `sample_id`; JSON Schema cannot express this OR directly, so the alias is documented here instead. Exactly one of `sample_id` or `id` must be present and non-empty."
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Alias for `sample_id` accepted by the Python validator in evaluators/runs.py. Kept in this schema only to document the alias; validation still runs in plain Python."
+    },
+    "passed": {
+      "type": "boolean",
+      "description": "Whether this run passed the sample. Must be a boolean; strings, numbers and null are rejected by the Python validator."
+    },
+    "run": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Positive one-based run index for this sample. Booleans, zero, negative integers and non-integers are rejected."
+    },
+    "total_tokens": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Total token usage for the run. Must be a non-negative number; booleans and negative values are rejected. Null means the value was not recorded."
+    },
+    "input_tokens": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Input token usage for the run. Must be a non-negative number; booleans and negative values are rejected. Null means the value was not recorded."
+    },
+    "output_tokens": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Output token usage for the run. Must be a non-negative number; booleans and negative values are rejected. Null means the value was not recorded."
+    },
+    "elapsed_ms": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Wall-clock elapsed time in milliseconds for the run. Must be a non-negative number; booleans and negative values are rejected. Null means the value was not recorded."
+    },
+    "trajectory": {
+      "type": "array",
+      "description": "Ordered list of recorded trajectory steps. Must be a list when present; null means no trajectory was recorded. Non-list mappings and scalars are rejected."
+    }
+  },
+  "additionalProperties": true
+}

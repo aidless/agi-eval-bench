@@ -246,3 +246,77 @@ def test_committed_dataset_domain_balance_is_reported() -> None:
     assert balance["balanced"] is True
     assert balance["ratio"] is not None
     assert balance["min"] >= 1
+
+
+def test_non_string_answer_is_flagged_as_placeholder(tmp_path: Path) -> None:
+    row = _row("P-NS-1", "a distinct question", answer=None)  # type: ignore[arg-type]
+    samples = load_jsonl(_write(tmp_path, [row]))
+    audit = audit_dataset(samples)
+    assert any(i["code"] == "placeholder_answer" for i in audit["issues"])
+
+
+def test_generic_boilerplate_rubric_flagged(tmp_path: Path) -> None:
+    row = _row(
+        "GR-1",
+        "a distinct question with a generic rubric",
+        rubric=[
+            {
+                "id": "GR-1-R1",
+                "weight": 1.0,
+                "predicate": "contains_any",
+                "expected": ["context", "reference", "source"],
+                "evidence": "Boilerplate rubric that cannot distinguish an answer.",
+            }
+        ],
+    )
+    samples = load_jsonl(_write(tmp_path, [row]))
+    audit = audit_dataset(samples)
+    assert any(i["code"] == "generic_rubric" for i in audit["issues"])
+
+
+def test_missing_cost_profile_flagged(tmp_path: Path) -> None:
+    row = _row("CP-1", "a distinct question without a cost profile")
+    del row["cost_profile"]
+    samples = load_jsonl(_write(tmp_path, [row]))
+    audit = audit_dataset(samples)
+    assert any(i["code"] == "missing_cost_profile" for i in audit["issues"])
+
+
+def test_near_duplicate_answer_issue_emitted_by_audit(tmp_path: Path) -> None:
+    rows = [
+        _row(
+            "NA-A",
+            "first distinct validation question",
+            answer="alpha beta gamma delta epsilon",
+        ),
+        _row(
+            "NA-B",
+            "second distinct validation question",
+            answer="alpha beta gamma delta",
+        ),
+    ]
+    samples = load_jsonl(_write(tmp_path, rows))
+    audit = audit_dataset(samples)
+    assert any(i["code"] == "near_duplicate_answer" for i in audit["issues"])
+
+
+def test_empty_domain_emits_coverage_gap_warning(tmp_path: Path) -> None:
+    rows = [
+        _row("CG-1", "first agency tools question", domain="agency.tools"),
+        _row("CG-2", "second agency tools question", domain="agency.tools"),
+    ]
+    samples = load_jsonl(_write(tmp_path, rows))
+    audit = audit_dataset(samples)
+    gap_codes = {i["code"] for i in audit["issues"]}
+    assert "coverage_gap" in gap_codes
+
+
+def test_skewed_domain_distribution_emits_imbalance_warning(tmp_path: Path) -> None:
+    rows = [
+        _row(f"IMB-{i}", f"distinct agency tools question number {i}", domain="agency.tools")
+        for i in range(10)
+    ]
+    rows.append(_row("IMB-10", "single reasoning transfer question", domain="reasoning.transfer"))
+    samples = load_jsonl(_write(tmp_path, rows))
+    audit = audit_dataset(samples)
+    assert any(i["code"] == "domain_imbalance" for i in audit["issues"])

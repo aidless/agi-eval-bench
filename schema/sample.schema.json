@@ -66,7 +66,33 @@
       "properties": {
         "source": {"type": "string"},
         "license": {"type": "string"},
-        "tags": {"type": "array", "items": {"type": "string"}}
+        "tags": {"type": "array", "items": {"type": "string"}},
+        "held_out": {
+          "type": "boolean",
+          "description": "Offline split marker: true for held-out samples, false for training samples. Optional; missing, null or non-boolean values are treated as unspecified by the report and are never defaulted to held-out."
+        }
+      }
+    },
+    "decision": {
+      "type": "object",
+      "description": "Optional candidate-decision block for choice/binary/score decision samples. Offline only; the candidate answer is the selected option id. No LLM judge.",
+      "required": ["decision_type", "options", "correct_option"],
+      "properties": {
+        "decision_type": {"enum": ["choice", "binary", "score"]},
+        "options": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "type": "object",
+            "required": ["id", "text"],
+            "properties": {
+              "id": {"type": "string", "minLength": 1},
+              "text": {"type": "string", "minLength": 1}
+            }
+          }
+        },
+        "correct_option": {"type": "string", "minLength": 1},
+        "decision_domain": {"type": "string"}
       }
     },
     "cost_profile": {

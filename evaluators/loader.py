@@ -8,6 +8,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .decision import validate_decision_block
+
 DOMAINS = {
     "reasoning.transfer",
     "agency.tools",
@@ -132,6 +134,14 @@ def _validate_sample(item: Any, index: int) -> Sample:
     metadata = item.get("metadata")
     if not isinstance(metadata, dict) or "source" not in metadata or "license" not in metadata:
         raise ValueError(f"sample {index}: `metadata` requires `source` and `license`")
+
+    decision = item.get("decision")
+    if decision is not None:
+        decision_errors = validate_decision_block(decision)
+        if decision_errors:
+            raise ValueError(
+                f"sample {index}: invalid `decision` block: {'; '.join(decision_errors)}"
+            )
 
     cost_profile = item.get("cost_profile", {})
     if not isinstance(cost_profile, dict):

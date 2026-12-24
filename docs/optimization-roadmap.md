@@ -25,7 +25,7 @@
 - **已有能力**：`pyproject.toml` 配置了 coverage 运行与报告（`branch = true`、`show_missing = true`）；`mypy` 声明在 `[project.optional-dependencies] dev` 中；CI test job 通过 `pytest -q --cov=evaluators --cov-report=term` 生成离线覆盖率报告。
 - **诚实边界**：当前 CI 只有 lint job（`ruff check`、`ruff format --check`）和 test job（pytest + pytest-cov）；**mypy 未配置为 CI 步骤**。本轮复核本机未安装 mypy，无法验证 `mypy evaluators` 全量通过，因此不强行把 mypy 加入 CI；覆盖率目前只输出报告，`pyproject.toml` 未设置 `fail_under` 硬性下限阈值。
 - **优化动作（计划）**：先在本地让 `mypy evaluators` 全量通过并补齐类型标注；再评估是否把 mypy 加入 CI、是否给关键模块设置覆盖率下限阈值；阈值选取需以现有测试覆盖基线为依据，不为达标而弱化测试断言。
-- **对应测试 / 证据**：`.github/workflows/ci.yml` 的 lint 与 test job；`pyproject.toml` 的 `[tool.coverage]` 与 `[tool.mypy]` 段；现有 pytest 套件（156 项）作为覆盖率统计对象。
+- **对应测试 / 证据**：`.github/workflows/ci.yml` 的 lint 与 test job；`pyproject.toml` 的 `[tool.coverage]` 与 `[tool.mypy]` 段；现有 pytest 套件（264 项）作为覆盖率统计对象。
 - **面试表述**：“类型检查和覆盖率是可选 dev 门禁；当前 CI 拦截 ruff 与 pytest，mypy 是本地可选步骤，是否进 CI 是一个基于覆盖率基线和类型标注完整度的工程决策，我不会把它说成已经在 CI 中强制。”
 
 ### R2 README / CLI 演示命令与文档口径一致性
@@ -48,27 +48,48 @@
 
 ### R4 状态快照差异接入报告 detail（可选 step_index 关联；完整长程归因仍为计划）
 
-- **已有能力**：`diff_state_snapshots(before, after)` 是纯函数离线辅助，输出 `added` / `removed` / `changed` / `unchanged`、字段前后值与 `field_diffs`；`report.py` 按 sample id 把快照 diff 挂到每条 detail 的 `state_snapshot_diff`；快照记录可带可选 `step_index`，索引合法且落在轨迹步骤列表范围内时，diff 同时挂到 `state_snapshot_step_attribution` 对应步骤键下；缺少 step_index、索引越界或未知 sample id 只忽略步骤归因，样本级 diff 保持不变。
+- **已有能力**：`diff_state_snapshots(before, after)` 是纯函数离线辅助，输出 `added` / `removed` / `changed` / `unchanged`、字段前后值与 `field_diffs`；`report.py` 按 sample id 把快照 diff 挂到每条 detail 的 `state_snapshot_diff`；快照记录可带可选 `step_index`，索引合法且落在轨迹步骤列表范围内时，diff 同时挂到 `state_snapshot_step_attribution` 对应步骤键下；归因条目保持为完整 diff dict（样本级 `state_snapshot_diff` 与归因条目相等的契约不变），其中已携带 `nested_diffs` 嵌套叶子路径；缺少 step_index、索引越界或未知 sample id 只忽略步骤归因，样本级 diff 保持不变。
 - **诚实边界**：`step_index` 只把单条快照记录关联到已记录轨迹中的某一步；它不重建完整长程轨迹的状态变化链，不构成完整长程轨迹归因；辅助函数不替代轨迹步骤级校验，也不执行被测代码。
 - **优化动作（计划）**：后续把字段级变化按完整轨迹步骤序列串成前后状态链；保持纯函数、无模型调用；归因关联测试覆盖匹配、缺失、越界与未知 id 四类情况。
-- **对应测试 / 证据**：`evaluators/grading.py`、`evaluators/report.py`；`tests/test_grading.py` 快照用例；`tests/test_report.py` 中按 sample id 挂载、步骤索引匹配、缺失步骤索引、越界索引与未知 id 忽略用例。
-- **面试表述**：“快照 diff 先作为可单测纯函数落地，并在报告 detail 里按样本挂载；可选 step_index 能把 diff 关联到单个轨迹步骤，但完整长程归因是下一步，当前不会声称已经完成。”
+- **对应测试 / 证据**：`evaluators/grading.py`、`evaluators/report.py`；`tests/test_grading.py` 快照用例；`tests/test_report.py` 中按 sample id 挂载、步骤索引匹配、嵌套 dict / list 叶子路径、缺失步骤索引、越界索引与未知 id 忽略用例。
+- **面试表述**：“快照 diff 先作为可单测纯函数落地，并在报告 detail 里按样本挂载；可选 step_index 能把 diff 关联到单个轨迹步骤并带出嵌套叶子路径，但完整长程归因是下一步，当前不会声称已经完成。”
 
-### R5 嵌套状态结构递归 diff（已落地叶子路径差异）
+### R5 嵌套状态结构递归 diff（已落地叶子路径差异并接入步骤归因）
 
-- **已有能力**：`diff_state_snapshots` 对 Mapping 与 list 递归展开到叶子路径，`nested_diffs` 记录路径、状态（`added` / `removed` / `changed` / `type_mismatch`）与前后值；覆盖嵌套 dict 字段、列表索引顺序与长度增减、标量类型不匹配、相等空容器；顶层 `added` / `removed` / `changed` / `unchanged` 与 `field_diffs` 形状保持不变。
-- **诚实边界**：递归 diff 只做结构相等性比较，不做跨结构语义合并；嵌套路径目前输出在快照辅助函数内，尚未接入报告的步骤级归因。
-- **优化动作（计划）**：后续把嵌套叶子路径随 R4 的步骤级归因一起接入报告；补充更深层嵌套与混合容器边界用例；不引入模型判断或网络归一化。
-- **对应测试 / 证据**：`tests/test_grading.py` 嵌套 dict、列表顺序 / 长度、类型不匹配、空容器用例；`evaluators/grading.py` 的 `_leaf_diff` 递归辅助。
-- **面试表述**：“递归 diff 先把 Mapping / list 展开到带路径的叶子级差异，顶层接口保持兼容；语义合并和步骤归因仍属后续计划。”
+- **已有能力**：`diff_state_snapshots` 对 Mapping 与 list 递归展开到叶子路径，`nested_diffs` 记录路径、状态（`added` / `removed` / `changed` / `type_mismatch`）与前后值；覆盖嵌套 dict 字段、列表索引顺序与长度增减、标量类型不匹配、相等空容器；顶层 `added` / `removed` / `changed` / `unchanged` 与 `field_diffs` 形状保持不变。嵌套叶子路径随 R4 的步骤级归因条目一并出现在报告 detail 中（归因条目仍是完整 diff dict）。
+- **诚实边界**：递归 diff 只做结构相等性比较，不做跨结构语义合并；路径格式为 dict 段用 `.`、列表索引用 `[i]`；不引入模型判断或网络归一化。
+- **优化动作（计划）**：补充更深层嵌套与混合容器边界用例；语义合并与跨结构对齐仍属后续计划；不引入模型判断或网络归一化。
+- **对应测试 / 证据**：`tests/test_grading.py` 嵌套 dict、列表顺序 / 长度、类型不匹配、空容器用例；`tests/test_report.py` 步骤归因中的深 dict 路径（`state.items[0].status`）与列表索引路径（`tags[1]`）用例；`evaluators/grading.py` 的 `_leaf_diff` 递归辅助。
+- **面试表述**：“递归 diff 先把 Mapping / list 展开到带路径的叶子级差异，顶层接口保持兼容；叶子路径已接入报告步骤归因，语义合并和完整长程轨迹归因仍属后续计划。”
 
 ### R6 重复跑记录 schema 校验与可靠性小样本提示
 
-- **已有能力**：`runs.py` 的 `validate_run_record` / `validate_run_fields` 校验 sample id、`passed` 布尔、`run` 正整数序号、token 与 `elapsed_ms` 非负数值、`trajectory` 列表类型；`reliability.py` 汇总 pass@1、pass@k、stable@k 与无偏 pass@k 估计器；`stats.py` 输出 pass rate、Wilson 置信区间、跨模型对比汇总与样本量提示，阈值为 30。
-- **诚实边界**：置信区间是离线描述性估计，不代表线上稳定性；重复跑记录依赖调用方提供本地 JSONL，仓库内不附带真实模型的多次运行结果；schema 校验只检查字段类型与存在性，不校验业务语义完备性。
-- **优化动作（计划）**：小样本场景在报告中固定输出样本量与阈值提示；补充不同 run 数下稳定性指标的离线测试；区间宽度解读规则写入报告元数据说明；记录 schema 可在后续导出为显式 JSON Schema。
-- **对应测试 / 证据**：`tests/test_runs.py` 字段类型拒绝与可选字段省略用例；`tests/test_reliability.py` 空 runs 与字段类型错误用例；`tests/test_stats.py`；`evaluators/runs.py`、`evaluators/reliability.py`、`evaluators/stats.py`。
-- **面试表述**：“可靠性指标建立在本地重复跑记录上；记录先过类型 schema 校验，小样本时必须伴随样本量提示，Wilson 区间只是离线参考，不被解读为生产稳定性结论。”
+- **已有能力**：`runs.py` 的 `validate_run_record` / `validate_run_fields` 校验 sample id（含 `id` 别名）、`passed` 布尔、`run` 正整数序号、token 与 `elapsed_ms` 非负数值、`trajectory` 列表类型；`reliability.py` 汇总 pass@1、pass@k、stable@k 与无偏 pass@k 估计器，并在 `aggregate` 输出中附加确定性的 `sample_size_note`（`runs` / `small_sample` / `threshold` / `note`，阈值 30；空数据集同样返回 runs = 0 的提示）；`stats.py` 输出 pass rate、Wilson 置信区间、跨模型对比汇总与样本量提示。`schema/run_record.schema.json`（JSON Schema draft 2020-12）作为纯契约文档描述同一套字段规则；运行时校验仍为 `runs.py` 内的纯 Python 逻辑，仓库不引入 jsonschema 或任何第三方校验依赖。
+- **诚实边界**：置信区间是离线描述性估计，不代表线上稳定性；重复跑记录依赖调用方提供本地 JSONL，仓库内不附带真实模型的多次运行结果；schema 文件只做字段形状契约说明，不参与运行时校验；schema 校验只检查字段类型与存在性，不校验业务语义完备性。
+- **优化动作（计划）**：补充不同 run 数下稳定性指标的离线测试；区间宽度解读规则写入报告元数据说明；如后续需要，可把 schema 文档与 Python 校验规则再做一次双向一致性核对；不把 schema 文件接入运行时校验器。
+- **对应测试 / 证据**：`tests/test_runs.py` schema 属性键与 `_NUMERIC_KEYS` 一致性、布尔 `passed`、`run` minimum 1、`trajectory` 数组及字段类型拒绝用例；`tests/test_reliability.py` 空 runs、低于 30、达到 / 超过 30 的样本量提示与既有指标不变用例；`tests/test_stats.py`；`evaluators/runs.py`、`evaluators/reliability.py`、`evaluators/stats.py`、`schema/run_record.schema.json`。
+- **面试表述**：“可靠性指标建立在本地重复跑记录上；记录先过类型 schema 校验，汇总结果固定附带样本量提示，Wilson 区间只是离线参考，不被解读为生产稳定性结论；schema 文件是契约文档，运行时仍是纯 Python 校验。”
+
+### R12 离线 held-out 分组报告（已落地；模拟器与行为审计仍为计划）
+
+- **已有能力**：`schema/sample.schema.json` 的 `metadata.properties` 增加可选布尔 `held_out`；loader 对 metadata 保持透传，现有 72 条样本无需填充该字段。`report.py` 把每条样本分为三组：`metadata["held_out"] is True` → `held_out`；`is False` → `train`；缺失、`None` 或任意非布尔值 → `unspecified`；缺失样本绝不默认归入 held_out 或 train。每条 detail 带 `held_out_group`，汇总计数器 `by_held_out` 固定包含三组（缺省时计数为 0）。
+- **诚实边界**：分组只是离线描述性切分标签，不构成泛化能力评测、独立留出指标或线上排名；报告不运行候选代码、不调用模型、不访问网络。
+- **明确未实现（NOT implemented，不得在简历或面试中表述为现有功能）**：
+  - prefill / rollout 模拟器（提示预填充与 rollout 过程仿真）；
+  - 对运行中 Agent 的自适应行为审计（adaptive behavior audit of a running Agent）；
+  - 候选决策选项 schema（candidate decision option schema）。
+- **优化动作（计划）**：在真实运行记录接入后再评估留出子集独立指标与泛化报告；上述三项未实现能力保持计划状态，不在离线模块内模拟。
+- **对应测试 / 证据**：`tests/test_loader.py` metadata `held_out` 透传用例；`tests/test_report.py` 三组计数拆分、缺失 / None / 非布尔归入 `unspecified`、默认样本不计入 held_out 用例；`evaluators/report.py`、`evaluators/loader.py`、`schema/sample.schema.json`。
+- **面试表述**：“报告只做离线 held-out / train / unspecified 标签分组；模拟器、运行中 Agent 的行为审计和候选决策 schema 都还没有实现，当前不提供在线评测或自适应行为结论。”
+
+### R13 候选决策样本契约与离线决策准确率（已落地）
+
+- **已有能力**：`schema/sample.schema.json` 新增可选 `decision` 块（`decision_type` 为 choice / binary / score，`options` 带 id/text，`correct_option`，可选 `decision_domain`）；`evaluators/decision.py` 提供纯函数 `validate_decision_block`（选项唯一、binary 恰好两项、correct_option 在选项内）、`score_decision`（接受字符串或 `{choice/option/selected}` 映射，区分 correct / wrong / unknown_option / missing_or_unparseable_choice / invalid_decision_block）与 `aggregate_decision_accuracy`（总体与按 decision_type 的准确率）；`loader.py` 在加载时对畸形 decision 块直接报错；`report.py` 对带 decision 块的样本逐题评分并在 `decision_summary` 输出总体与分类型准确率，detail 挂 `decision` 字段。
+- **诚实边界**：这是对显式候选选项的离线选择评分，不做自由文本决策推断，不调用模型，不运行候选代码；当前 72 条样本均未填充 decision 块，`decision_summary` 仅在传入带 decision 的样本时出现，不代表真实 Agent 决策能力。
+- **明确未实现（NOT implemented）**：决策领域标签的自动归类、决策错误的失败步骤定位命中、完成验证误接受/误拒绝统计，仍为后续计划；不把 choice 准确率表述为真实任务决策正确率。
+- **优化动作（计划）**：补充 decision_domain 分组统计与决策错误归因；接入真实轨迹后再评估失败步骤定位命中与完成验证误判；新增决策样本必须通过 loader 校验与 schema 枚举。
+- **对应测试 / 证据**：`tests/test_decision.py`（校验、字符串/映射选择、未知选项、缺选项、非法块、按类型聚合、loader 畸形拒绝、report 集成）；`evaluators/decision.py`、`evaluators/loader.py`、`evaluators/report.py`、`schema/sample.schema.json`。
+- **面试表述**：“决策样本先把候选选项、标准答案和决策类型固化成离线契约，评分只比对选中的选项 id，可统计总体和分类型选择准确率；它不推断自由文本决策，也不代表真实 Agent 决策水平。”
 
 ## P2 — 接入外部真实对象后落地（当前仅计划）
 
@@ -117,6 +138,6 @@
 ## 现状核对基线（本地离线运行）
 
 - 样本：72 条；难度 easy 22、medium 28、hard 22；答案类型 rubric 49、exact_match 10、environment_state 7、trajectory 6。
-- 测试：156 项 pytest；门禁另含 `ruff check .` 与 `ruff format --check .`。
+- 测试：285 项 pytest（本地离线覆盖率约 98%）；门禁另含 `ruff check .` 与 `ruff format --check .`。
 - CI：lint job 运行 ruff lint / format；test job 安装 dev extras 后运行 pytest 与 pytest-cov 离线覆盖率；mypy 为 dev extras 中的本地可选类型检查，未进入 CI 步骤。
 - 上述数字以本地仓库当前提交的实测结果为准；路线条目在落地后应回到本节更新对应基线。

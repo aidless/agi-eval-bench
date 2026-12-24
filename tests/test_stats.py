@@ -75,3 +75,8 @@ def test_sample_size_note_flags_small_sample() -> None:
     large = sample_size_note(40)
     assert large["small_sample"] is False
     assert large["runs"] == 40
+
+
+def test_sample_size_note_rejects_negative_count() -> None:
+    with pytest.raises(ValueError, match="run count cannot be negative"):
+        sample_size_note(-1)

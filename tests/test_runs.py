@@ -6,7 +6,12 @@ import json
 from pathlib import Path
 
 import pytest
-from evaluators.runs import group_runs, load_runs_jsonl
+from evaluators.runs import _NUMERIC_KEYS, group_runs, load_runs_jsonl, validate_run_record
+
+ROOT = Path(__file__).resolve().parent.parent
+RUN_RECORD_SCHEMA = json.loads(
+    (ROOT / "schema" / "run_record.schema.json").read_text(encoding="utf-8")
+)
 
 
 def test_group_runs_preserves_order_within_each_sample() -> None:
@@ -57,6 +62,26 @@ def test_load_runs_jsonl_missing_file_raises(tmp_path: Path) -> None:
         load_runs_jsonl(tmp_path / "absent.jsonl")
 
 
+def test_load_runs_jsonl_skips_blank_lines(tmp_path: Path) -> None:
+    path = tmp_path / "runs.jsonl"
+    path.write_text(
+        json.dumps({"sample_id": "S-1", "passed": True})
+        + "\n\n\n"
+        + json.dumps({"sample_id": "S-2", "passed": False})
+        + "\n",
+        encoding="utf-8",
+    )
+    grouped = load_runs_jsonl(path)
+    assert set(grouped) == {"S-1", "S-2"}
+
+
+def test_load_runs_jsonl_rejects_non_object_record(tmp_path: Path) -> None:
+    path = tmp_path / "runs.jsonl"
+    path.write_text(json.dumps(["not", "an", "object"]) + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="entry must be a JSON object"):
+        load_runs_jsonl(path)
+
+
 def test_group_runs_accepts_record_with_optional_fields_omitted() -> None:
     grouped = group_runs([{"sample_id": "A"}])
     assert grouped["A"] == [{"sample_id": "A"}]
@@ -84,3 +109,71 @@ def test_group_runs_rejects_non_numeric_token_and_elapsed() -> None:
 def test_group_runs_rejects_non_list_trajectory() -> None:
     with pytest.raises(ValueError, match="`trajectory` must be a list"):
         group_runs([{"sample_id": "A", "trajectory": {"tool": "search"}}])
+
+
+def test_run_record_schema_numeric_keys_match_validator() -> None:
+    properties = RUN_RECORD_SCHEMA["properties"]
+    assert sorted(properties.keys()) == sorted(
+        [
+            "sample_id",
+            "id",
+            "passed",
+            "run",
+            *_NUMERIC_KEYS,
+            "trajectory",
+        ]
+    )
+    for key in _NUMERIC_KEYS:
+        assert properties[key]["type"] == "number"
+        assert properties[key]["minimum"] == 0
+
+
+def test_run_record_schema_declares_boolean_passed() -> None:
+    passed = RUN_RECORD_SCHEMA["properties"]["passed"]
+    assert passed["type"] == "boolean"
+
+
+def test_run_record_schema_run_has_minimum_one() -> None:
+    run = RUN_RECORD_SCHEMA["properties"]["run"]
+    assert run["type"] == "integer"
+    assert run["minimum"] == 1
+
+
+def test_run_record_schema_trajectory_is_array() -> None:
+    trajectory = RUN_RECORD_SCHEMA["properties"]["trajectory"]
+    assert trajectory["type"] == "array"
+
+
+def test_run_record_schema_documents_id_alias_for_sample_id() -> None:
+    properties = RUN_RECORD_SCHEMA["properties"]
+    assert "id" in properties
+    assert "sample_id" in properties
+    assert "alias" in properties["id"]["description"].lower()
+
+
+def test_validator_still_rejects_missing_sample_id_or_alias() -> None:
+    with pytest.raises(ValueError, match="missing non-empty `sample_id`"):
+        validate_run_record({"passed": True}, 0)
+    with pytest.raises(ValueError, match="missing non-empty `sample_id`"):
+        validate_run_record({"sample_id": "   "}, 0)
+    with pytest.raises(ValueError, match="missing non-empty `sample_id`"):
+        validate_run_record({"id": ""}, 0)
+
+
+def test_validator_still_rejects_non_boolean_passed() -> None:
+    with pytest.raises(ValueError, match="`passed` must be a boolean"):
+        validate_run_record({"sample_id": "A", "passed": 1}, 0)
+    with pytest.raises(ValueError, match="`passed` must be a boolean"):
+        validate_run_record({"sample_id": "A", "passed": None}, 0)
+
+
+def test_validator_still_rejects_negative_token_and_elapsed_values() -> None:
+    with pytest.raises(ValueError, match="`total_tokens` must be a non-negative number"):
+        validate_run_record({"sample_id": "A", "total_tokens": -1}, 0)
+    with pytest.raises(ValueError, match="`elapsed_ms` must be a non-negative number"):
+        validate_run_record({"sample_id": "A", "elapsed_ms": -0.5}, 0)
+
+
+def test_validator_still_rejects_non_list_trajectory() -> None:
+    with pytest.raises(ValueError, match="`trajectory` must be a list"):
+        validate_run_record({"sample_id": "A", "trajectory": "not-a-list"}, 0)

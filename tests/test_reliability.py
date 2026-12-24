@@ -81,3 +81,65 @@ def test_unbiased_pass_at_k_recorded_in_summary() -> None:
     ]
     summary = summarize_runs("S-RELIABILITY-4", runs, k=2)
     assert summary.pass_at_k_unbiased == 0.7
+
+
+def test_aggregate_empty_dataset_reports_zero_samples() -> None:
+    payload = aggregate([])
+    assert payload["samples"] == 0
+    note = payload["sample_size_note"]
+    assert note["runs"] == 0
+    assert note["small_sample"] is True
+    assert note["threshold"] == 30
+    assert set(note) == {"runs", "small_sample", "threshold", "note"}
+
+
+def _summary(sample_id: str, runs: list[dict[str, object]]) -> object:
+    return summarize_runs(sample_id, runs)
+
+
+def test_aggregate_attaches_small_sample_note_below_threshold() -> None:
+    summary = _summary("S-SMALL", [{"passed": True}, {"passed": False}])
+    payload = aggregate([summary])
+    note = payload["sample_size_note"]
+    assert note["runs"] == 2
+    assert note["small_sample"] is True
+    assert note["threshold"] == 30
+    assert set(note) == {"runs", "small_sample", "threshold", "note"}
+
+
+def test_aggregate_note_marks_sample_at_or_above_threshold_large() -> None:
+    runs = [{"passed": index % 2 == 0} for index in range(30)]
+    summary = _summary("S-LARGE", runs)
+    payload = aggregate([summary])
+    note = payload["sample_size_note"]
+    assert note["runs"] == 30
+    assert note["small_sample"] is False
+
+    larger = [{"passed": True} for _ in range(31)]
+    payload = aggregate([_summary("S-LARGER", larger)])
+    assert payload["sample_size_note"]["runs"] == 31
+    assert payload["sample_size_note"]["small_sample"] is False
+
+
+def test_aggregate_existing_metrics_unchanged_with_note_attached() -> None:
+    summary_a = _summary("S-A", [{"passed": False, "total_tokens": 10}, {"passed": True}])
+    summary_b = _summary("S-B", [{"passed": True, "total_tokens": 12}])
+    payload = aggregate([summary_a, summary_b])
+
+    # Pre-existing keys and formulas must be untouched by the new note key.
+    assert payload["samples"] == 2
+    assert payload["runs"] == 3
+    assert payload["pass_at_1_average"] == (0.0 + 1.0) / 2
+    assert payload["pass_at_k_average"] == 1.0
+    assert payload["stable_at_k_average"] == (0.5 + 1.0) / 2
+    assert payload["total_tokens"] == 22
+    assert payload["recovered_after_failure"] == 1
+    assert "sample_size_note" in payload
+    assert payload["sample_size_note"]["runs"] == 3
+
+
+def test_none_numeric_fields_default_to_zero_without_crashing() -> None:
+    runs = [{"passed": True, "total_tokens": None, "elapsed_ms": None}]
+    summary = summarize_runs("S-RELIABILITY-6", runs)
+    assert summary.total_tokens == 0
+    assert summary.elapsed_ms is None

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 from evaluators.cost import (
     EXTENSION_COST_FIELDS,
     PriceTable,
@@ -112,3 +113,26 @@ def test_reliability_summary_without_price_keeps_cost_none() -> None:
     summary = summarize_runs("S-COST-2", runs)
     assert summary.total_cost is None
     assert summary.cost_per_correct is None
+
+
+def test_price_table_rejects_negative_token_price() -> None:
+    with pytest.raises(ValueError, match="prices must be non-negative"):
+        PriceTable(input_per_million=-1.0, output_per_million=15.0)
+
+
+def test_price_table_rejects_negative_blended_price() -> None:
+    with pytest.raises(ValueError, match="blended price must be non-negative"):
+        PriceTable(input_per_million=3.0, output_per_million=15.0, blended_per_million=-1.0)
+
+
+def test_total_tokens_only_with_zero_blended_price_costs_zero() -> None:
+    price = PriceTable(input_per_million=3.0, output_per_million=15.0, blended_per_million=0.0)
+    assert estimate_cost({"total_tokens": 2_000_000}, price) == 0.0
+
+
+def test_bool_extension_cost_value_is_skipped() -> None:
+    extension = summarize_extension_costs([{"hardware_cost": True}])
+    hardware = extension["hardware_cost"]
+    assert hardware["present"] is False
+    assert hardware["recorded"] == 0
+    assert hardware["total"] is None

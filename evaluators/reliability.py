@@ -15,6 +15,7 @@ from typing import Any
 
 from .cost import PriceTable, estimate_cost
 from .runs import validate_run_fields
+from .stats import sample_size_note
 
 RunRecord = Mapping[str, Any]
 
@@ -190,13 +191,15 @@ def summarize_dataset(
 def aggregate(summaries: Iterable[ReliabilitySummary]) -> dict[str, Any]:
     rows = list(summaries)
     if not rows:
-        return {"samples": 0}
+        return {"samples": 0, "sample_size_note": sample_size_note(0)}
+    total_runs = sum(row.runs for row in rows)
     total_cost = sum(row.total_cost or 0.0 for row in rows)
     total_passed = sum(row.passed for row in rows)
     cost_known = any(row.total_cost is not None for row in rows)
     return {
         "samples": len(rows),
-        "runs": sum(row.runs for row in rows),
+        "runs": total_runs,
+        "sample_size_note": sample_size_note(total_runs),
         "pass_at_1_average": sum(row.pass_at_1 or 0.0 for row in rows) / len(rows),
         "pass_at_k_average": sum(row.pass_at_k or 0.0 for row in rows) / len(rows),
         "stable_at_k_average": sum(row.stable_at_k or 0.0 for row in rows) / len(rows),

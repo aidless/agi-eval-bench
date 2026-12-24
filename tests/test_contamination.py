@@ -171,3 +171,29 @@ def test_invalid_external_record_rejected(tmp_path: Path) -> None:
     samples = load_jsonl(_write(tmp_path, [_row("S-4", "distinct question", answer="yes")]))
     with pytest.raises(ValueError, match="missing non-empty"):
         audit_dataset(samples, external_items=[{"id": "BAD", "answer": "yes"}])
+
+
+def test_non_object_external_record_rejected(tmp_path: Path) -> None:
+    samples = load_jsonl(_write(tmp_path, [_row("S-5", "distinct question", answer="yes")]))
+    with pytest.raises(ValueError, match="entry must be an object"):
+        audit_dataset(samples, external_items=["not-an-object"])
+
+
+def test_long_prompt_preview_is_truncated(tmp_path: Path) -> None:
+    long_prompt = "alpha " * 60
+    samples = load_jsonl(_write(tmp_path, [_row("S-6", long_prompt, answer="yes")]))
+    external = [{"id": "EXT-1", "question": long_prompt, "answer": "yes"}]
+    matches = compare_with_external_items(samples, external)
+    assert matches
+    preview = matches[0].local_preview
+    assert len(preview) <= 120
+    assert preview.endswith("...")
+
+
+def test_empty_local_answer_skips_answer_comparison(tmp_path: Path) -> None:
+    prompt = "What element has atomic number 6?"
+    samples = load_jsonl(_write(tmp_path, [_row("S-7", prompt, answer="")]))
+    external = [{"id": "EXT-2", "question": prompt, "answer": ""}]
+    matches = compare_with_external_items(samples, external)
+    answer_matches = [m for m in matches if m.match_type.startswith("external_answer")]
+    assert answer_matches == []

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 from pathlib import Path
 
 from evaluators.cost import PriceTable
@@ -266,3 +267,143 @@ def test_cost_summary_attached_only_with_price() -> None:
     assert with_price.cost is not None
     assert with_price.cost["passed"] == 1
     assert with_price.cost["cost_per_correct"] == 36.0
+
+
+def test_environment_state_mapping_answer_goes_through_state_grader() -> None:
+    base = next(s for s in load_jsonl(DATA) if s.expected["answer_type"] == "environment_state")
+    state_sample = dataclasses.replace(
+        base,
+        expected={
+            "answer": {"plan_saved": True, "next_step": "review"},
+            "answer_type": "environment_state",
+        },
+    )
+    state = {"plan_saved": True, "next_step": "review"}
+    summary = evaluate_offline([state_sample], {state_sample.sample_id: state})
+    detail = next(d for d in summary.details if d["sample_id"] == state_sample.sample_id)
+    assert detail["answer_pass"] is True
+    assert detail["rubric_score"] is None
+    assert detail["grade_detail"] is not None
+    assert detail["grade_detail"]["missing_fields"] == []
+    assert detail["grade_detail"]["mismatched_fields"] == []
+
+
+def test_step_attribution_surfaces_nested_dict_and_list_leaf_paths() -> None:
+    samples = load_jsonl(DATA)
+    first_id = samples[0].sample_id
+    traces = {first_id: [{"tool": "search"}, {"tool": "verify"}]}
+    before = {
+        "state": {"items": [{"status": "open"}], "note": "v1"},
+        "tags": ["a", "b"],
+    }
+    after = {
+        "state": {"items": [{"status": "closed"}], "note": "v1"},
+        "tags": ["a", "c"],
+    }
+    state_snapshots = {first_id: {"before": before, "after": after, "step_index": 1}}
+    summary = evaluate_offline(samples, {}, traces=traces, state_snapshots=state_snapshots)
+    detail = next(d for d in summary.details if d["sample_id"] == first_id)
+
+    assert detail["state_snapshot_step_index"] == 1
+    attribution = detail["state_snapshot_step_attribution"]
+    assert attribution is not None
+    attached = attribution["1"]
+    # Attribution entry remains the full diff dict; sample-level equality holds.
+    assert detail["state_snapshot_diff"] == attached
+    leaves = {leaf["path"]: leaf for leaf in attached["nested_diffs"]}
+    assert "state.items[0].status" in leaves
+    assert leaves["state.items[0].status"]["status"] == "changed"
+    assert leaves["state.items[0].status"]["before"] == "open"
+    assert leaves["state.items[0].status"]["after"] == "closed"
+    assert "tags[1]" in leaves
+    assert leaves["tags[1]"]["status"] == "changed"
+
+
+def test_step_attribution_nested_diffs_absent_when_step_index_missing() -> None:
+    samples = load_jsonl(DATA)
+    first_id = samples[0].sample_id
+    state_snapshots = {
+        first_id: {
+            "before": {"state": {"items": [{"status": "open"}]}},
+            "after": {"state": {"items": [{"status": "closed"}]}},
+        }
+    }
+    summary = evaluate_offline(samples, {}, state_snapshots=state_snapshots)
+    detail = next(d for d in summary.details if d["sample_id"] == first_id)
+
+    assert detail["state_snapshot_diff"] is not None
+    assert detail["state_snapshot_step_index"] is None
+    assert detail["state_snapshot_step_attribution"] is None
+    paths = [leaf["path"] for leaf in detail["state_snapshot_diff"]["nested_diffs"]]
+    assert "state.items[0].status" in paths
+
+
+def test_step_attribution_nested_diffs_absent_when_index_out_of_range() -> None:
+    samples = load_jsonl(DATA)
+    first_id = samples[0].sample_id
+    traces = {first_id: [{"tool": "search"}]}
+    state_snapshots = {
+        first_id: {
+            "before": {"tags": ["a", "b"]},
+            "after": {"tags": ["a", "c"]},
+            "step_index": 4,
+        }
+    }
+    summary = evaluate_offline(samples, {}, traces=traces, state_snapshots=state_snapshots)
+    detail = next(d for d in summary.details if d["sample_id"] == first_id)
+
+    assert detail["state_snapshot_diff"] is not None
+    assert detail["state_snapshot_step_index"] is None
+    assert detail["state_snapshot_step_attribution"] is None
+    paths = [leaf["path"] for leaf in detail["state_snapshot_diff"]["nested_diffs"]]
+    assert "tags[1]" in paths
+
+
+def test_step_attribution_ignored_for_unknown_sample_id_even_with_nested_changes() -> None:
+    samples = load_jsonl(DATA)
+    state_snapshots = {
+        "unknown-id": {
+            "before": {"state": {"items": [{"status": "open"}]}},
+            "after": {"state": {"items": [{"status": "closed"}]}},
+            "step_index": 0,
+        }
+    }
+    summary = evaluate_offline(samples, {}, state_snapshots=state_snapshots)
+    for detail in summary.details:
+        assert detail["state_snapshot_diff"] is None
+        assert detail["state_snapshot_step_index"] is None
+        assert detail["state_snapshot_step_attribution"] is None
+
+
+def _sample_with_metadata(sample_id: str, metadata: dict) -> object:
+    base = load_jsonl(DATA)[0]
+    return dataclasses.replace(base, sample_id=sample_id, metadata=metadata)
+
+
+def test_report_groups_held_out_train_and_unspecified_samples() -> None:
+    base_meta = {"source": "test", "license": "CC-BY-4.0"}
+    samples = [
+        _sample_with_metadata("G-HO", {**base_meta, "held_out": True}),
+        _sample_with_metadata("G-TRAIN", {**base_meta, "held_out": False}),
+        _sample_with_metadata("G-MISSING", dict(base_meta)),
+        _sample_with_metadata("G-NONE", {**base_meta, "held_out": None}),
+        _sample_with_metadata("G-STRING", {**base_meta, "held_out": "yes"}),
+    ]
+    summary = evaluate_offline(samples, {})
+    assert summary.by_held_out == {"held_out": 1, "train": 1, "unspecified": 3}
+
+    by_id = {detail["sample_id"]: detail for detail in summary.details}
+    assert by_id["G-HO"]["held_out_group"] == "held_out"
+    assert by_id["G-TRAIN"]["held_out_group"] == "train"
+    assert by_id["G-MISSING"]["held_out_group"] == "unspecified"
+    assert by_id["G-NONE"]["held_out_group"] == "unspecified"
+    assert by_id["G-STRING"]["held_out_group"] == "unspecified"
+
+
+def test_report_does_not_default_missing_samples_to_held_out() -> None:
+    samples = load_jsonl(DATA)
+    summary = evaluate_offline(samples, {})
+    assert summary.by_held_out["held_out"] == 0
+    assert summary.by_held_out["train"] == 0
+    assert summary.by_held_out["unspecified"] == len(samples)
+    assert all(detail["held_out_group"] == "unspecified" for detail in summary.details)

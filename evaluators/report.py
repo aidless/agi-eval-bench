@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from .cost import PriceTable, summarize_cost
+from .decision import aggregate_decision_accuracy, score_decision
 from .grading import diff_state_snapshots, grade_sample_answer
 from .loader import Sample
 from .metadata import dataset_fingerprint, reproducibility_metadata
@@ -29,6 +30,7 @@ class RunSummary:
     by_domain: dict[str, int] = field(default_factory=lambda: defaultdict(int))
     by_difficulty: dict[str, int] = field(default_factory=lambda: defaultdict(int))
     by_task_type: dict[str, int] = field(default_factory=lambda: defaultdict(int))
+    by_held_out: dict[str, int] = field(default_factory=lambda: defaultdict(int))
     rubric_average: float | None = None
     trajectory_ok: int = 0
     trajectory_total: int = 0
@@ -41,6 +43,7 @@ class RunSummary:
     attribution: dict[str, Any] = field(default_factory=dict)
     traceability: dict[str, Any] = field(default_factory=dict)
     reliability: dict[str, Any] | None = None
+    decision_summary: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -49,6 +52,7 @@ class RunSummary:
             "by_domain": dict(self.by_domain),
             "by_difficulty": dict(self.by_difficulty),
             "by_task_type": dict(self.by_task_type),
+            "by_held_out": dict(self.by_held_out),
             "rubric_average": self.rubric_average,
             "trajectory_ok": self.trajectory_ok,
             "trajectory_total": self.trajectory_total,
@@ -60,6 +64,7 @@ class RunSummary:
             "attribution": self.attribution,
             "traceability": self.traceability,
             "reliability": self.reliability,
+            "decision_summary": self.decision_summary,
         }
 
 
@@ -98,8 +103,11 @@ def evaluate_offline(
         vcs_commit=vcs_commit,
     )
     summary.metadata["dataset_fingerprint"] = dataset_fingerprint(sample_list)
+    for group in ("held_out", "train", "unspecified"):
+        summary.by_held_out[group] += 0
     rubric_scores: list[float] = []
     answer_scores: list[float] = []
+    decision_records: list[dict[str, Any]] = []
     traces = traces or {}
     failure_records = failure_records or {}
     runs = runs or {}
@@ -111,6 +119,15 @@ def evaluate_offline(
         summary.by_domain[sample.domain] += 1
         summary.by_difficulty[sample.difficulty] += 1
         summary.by_task_type[sample.task_type] += 1
+
+        held_out_flag = sample.metadata.get("held_out")
+        if held_out_flag is True:
+            held_out_group = "held_out"
+        elif held_out_flag is False:
+            held_out_group = "train"
+        else:
+            held_out_group = "unspecified"
+        summary.by_held_out[held_out_group] += 1
 
         answer = answers.get(sample.sample_id)
         rubric_result: RubricResult | None = None
@@ -130,6 +147,12 @@ def evaluate_offline(
             # keyword rubric checks; keep that rubric path for backward compatibility.
             rubric_result = score_rubric(sample, answer)
             rubric_scores.append(rubric_result.score)
+
+        decision_score: dict[str, Any] | None = None
+        decision_block = sample.raw.get("decision") if isinstance(sample.raw, Mapping) else None
+        if isinstance(decision_block, Mapping):
+            decision_score = score_decision(decision_block, answer)
+            decision_records.append(decision_score)
 
         trajectory_result: TrajectoryResult | None = None
         if sample.task_type == "agent_task" or sample.trajectory_requirements:
@@ -156,6 +179,7 @@ def evaluate_offline(
             "difficulty": sample.difficulty,
             "task_type": sample.task_type,
             "answer_type": answer_type,
+            "held_out_group": held_out_group,
             "rubric_score": rubric_result.score if rubric_result else None,
             "answer_score": grade_result.score if grade_result else None,
             "answer_pass": grade_result.passed if grade_result else None,
@@ -168,6 +192,7 @@ def evaluate_offline(
             if trajectory_result
             else [],
             "failure_category": failure_category,
+            "decision": decision_score,
         }
         snapshot = state_snapshots.get(sample.sample_id)
         trace_steps = traces.get(sample.sample_id) or []
@@ -219,6 +244,8 @@ def evaluate_offline(
         summary.rubric_average = sum(rubric_scores) / len(rubric_scores)
     if answer_scores:
         summary.attribution["answer_average"] = round(sum(answer_scores) / len(answer_scores), 4)
+    if decision_records:
+        summary.decision_summary = aggregate_decision_accuracy(decision_records)
 
     if summary.total:
         for category, count in summary.failure_by_category.items():

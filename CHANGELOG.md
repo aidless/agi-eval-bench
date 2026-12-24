@@ -6,6 +6,27 @@ semantic versioning.
 
 ## [Unreleased]
 
+### Added — Candidate decision sample contract and offline decision accuracy (R13)
+
+- `schema/sample.schema.json`: optional `decision` block (`decision_type`
+  choice / binary / score, `options` with unique `id`/`text`,
+  `correct_option`, optional `decision_domain`). `evaluators/decision.py`
+  provides `validate_decision_block`, `normalize_choice`, `score_decision`
+  (string or `{choice/option/selected}` mapping; explicit `wrong` /
+  `unknown_option` / `missing_or_unparseable_choice` /
+  `invalid_decision_block` reasons) and `aggregate_decision_accuracy`
+  (overall and per-type accuracy).
+- `evaluators/loader.py` rejects malformed decision blocks at load;
+  `evaluators/report.py` scores decision blocks per sample, attaches a
+  `decision` detail and emits `decision_summary` when decision records exist.
+- Honest boundary: choice-id scoring only; no free-text decision inference,
+  no model call, no candidate code execution. The 72 shipped samples contain
+  no decision blocks, so `decision_summary` is absent unless decision samples
+  are supplied; `decision_domain` grouping and failure-step localization
+  remain future work.
+- Tests: `tests/test_decision.py` 21 cases; full suite 285 passed,
+  `ruff check` and `ruff format --check` clean, coverage ~98%.
+
 ### Added — Snapshot step-index attribution, CLI/docs parity test, thin-domain samples
 
 - `evaluators/report.py`: snapshot records accept an optional `step_index`; a
@@ -24,7 +45,8 @@ semantic versioning.
   passes schema validation, builder hash determinism and the audit zero-error /
   zero-warning gate.
 - Local baseline: 72 samples (easy 22 / medium 28 / hard 22; rubric 49 /
-  exact_match 10 / environment_state 7 / trajectory 6), 156 pytest items;
+  exact_match 10 / environment_state 7 / trajectory 6), 285 pytest items
+  (offline coverage ~98%);
   `ruff check` and `ruff format --check` pass offline. No network, no LLM
   judge, and no Docker or live-model result is claimed.
 

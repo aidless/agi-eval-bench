@@ -6,6 +6,9 @@ __pycache__/
 dist/
 build/
 .tmp-tool-results/
+.coverage
+.coverage.*
+coverage.xml
 
 # generated offline reports
 reports/

@@ -22,6 +22,8 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from .parsing import INVALID_ENUM, MISSING_FIELD, TYPE_ERROR
+
 DECISION_TYPES = {"choice", "binary", "score"}
 
 # Accepted keys for the chosen option id when the candidate is a mapping.
@@ -78,6 +80,10 @@ def validate_decision_block(decision: Any) -> list[str]:
     if decision_type == "binary" and len(options) != 2:
         errors.append("binary decision must have exactly 2 options")
 
+    domain = decision.get("decision_domain")
+    if domain is not None and (not isinstance(domain, str) or not domain.strip()):
+        errors.append("decision.decision_domain must be a non-empty string when provided")
+
     return errors
 
 
@@ -87,99 +93,178 @@ def normalize_choice(candidate: Any) -> str | None:
     Accepts a plain string id, or a mapping with one of ``choice`` / ``option``
     / ``selected`` / ``selected_option``. Returns None when no usable id.
     """
-    if isinstance(candidate, str) and candidate.strip():
-        return candidate.strip()
+    choice, _ = extract_choice(candidate)
+    return choice
+
+
+def extract_choice(candidate: Any) -> tuple[str | None, str | None]:
+    """Return ``(choice, error_category)`` for a candidate answer."""
+    if isinstance(candidate, str):
+        if candidate.strip():
+            return candidate.strip(), None
+        return None, MISSING_FIELD
     if isinstance(candidate, Mapping):
         for key in _CHOICE_KEYS:
+            if key not in candidate or candidate.get(key) is None:
+                continue
             value = candidate.get(key)
             if isinstance(value, str) and value.strip():
-                return value.strip()
-    return None
+                return value.strip(), None
+            return None, TYPE_ERROR
+        return None, MISSING_FIELD
+    if candidate is None:
+        return None, MISSING_FIELD
+    return None, TYPE_ERROR
 
 
 def score_decision(decision: Mapping[str, Any], candidate: Any) -> dict[str, Any]:
     """Score one candidate choice against the decision block.
 
-    Returns a deterministic detail dict with ``correct``, ``chosen``,
-    ``expected``, ``decision_type`` and ``reason``. Invalid blocks and
-    unparseable candidates are scored as incorrect with an explicit reason;
-    they never raise.
+    Valid, parseable choices produce ``status`` ``correct`` or ``wrong``.
+    Invalid blocks, missing/type-invalid candidates and out-of-enum choices
+    are low-confidence parser/contract failures and are marked
+    ``uncertain`` rather than forced to a binary verdict. They never raise.
     """
     errors = validate_decision_block(decision)
     decision_type = decision.get("decision_type") if isinstance(decision, Mapping) else None
+    decision_domain = _decision_domain(decision)
     if errors:
         return {
-            "correct": False,
+            "correct": None,
+            "status": "uncertain",
             "chosen": None,
             "expected": None,
             "decision_type": decision_type,
+            "decision_domain": decision_domain,
             "reason": "invalid_decision_block",
+            "error_category": "invalid_structure",
             "errors": errors,
         }
 
     expected = decision["correct_option"]
-    chosen = normalize_choice(candidate)
+    chosen, error_category = extract_choice(candidate)
     if chosen is None:
         return {
-            "correct": False,
+            "correct": None,
+            "status": "uncertain",
             "chosen": None,
             "expected": expected,
             "decision_type": decision_type,
+            "decision_domain": decision_domain,
             "reason": "missing_or_unparseable_choice",
+            "error_category": error_category or MISSING_FIELD,
         }
 
     option_ids = {option["id"] for option in decision["options"]}
     if chosen not in option_ids:
         return {
-            "correct": False,
+            "correct": None,
+            "status": "uncertain",
             "chosen": chosen,
             "expected": expected,
             "decision_type": decision_type,
+            "decision_domain": decision_domain,
             "reason": "unknown_option",
+            "error_category": INVALID_ENUM,
         }
 
     correct = chosen == expected
     return {
         "correct": correct,
+        "status": "correct" if correct else "wrong",
         "chosen": chosen,
         "expected": expected,
         "decision_type": decision_type,
+        "decision_domain": decision_domain,
         "reason": "correct" if correct else "wrong",
     }
 
 
-def aggregate_decision_accuracy(records: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-    """Aggregate per-sample decision scores into overall and per-type accuracy.
+def _decision_domain(decision: Any) -> str | None:
+    """Return the free-form decision domain label, or None when absent/blank."""
+    if not isinstance(decision, Mapping):
+        return None
+    domain = decision.get("decision_domain")
+    if isinstance(domain, str) and domain.strip():
+        return domain.strip()
+    return None
 
-    ``records`` are the score dicts returned by :func:`score_decision` (or any
-    mapping with ``correct`` and ``decision_type``). Empty input returns
-    ``accuracy = None``; per-type buckets only include types that appear.
+
+def _bucket() -> dict[str, int]:
+    return {"total": 0, "correct": 0, "wrong": 0, "uncertain": 0}
+
+
+def _summarize_buckets(buckets: Mapping[str, Mapping[str, int]]) -> dict[str, dict[str, Any]]:
+    summary: dict[str, dict[str, Any]] = {}
+    for key in sorted(buckets):
+        bucket = buckets[key]
+        decidable = bucket["correct"] + bucket["wrong"]
+        summary[key] = {
+            "total": bucket["total"],
+            "correct": bucket["correct"],
+            "wrong": bucket["wrong"],
+            "uncertain": bucket["uncertain"],
+            "decidable": decidable,
+            "accuracy": (round(bucket["correct"] / decidable, 4) if decidable else None),
+        }
+    return summary
+
+
+def _record_status(record: Mapping[str, Any]) -> str:
+    status = record.get("status")
+    if status in {"correct", "wrong", "uncertain"}:
+        return status
+    correct = record.get("correct")
+    if correct is True:
+        return "correct"
+    if correct is False:
+        return "wrong"
+    return "uncertain"
+
+
+def aggregate_decision_accuracy(records: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """Aggregate decision scores while keeping uncertain parser failures separate.
+
+    Accuracy is computed over decidable records only. ``uncertain`` records are
+    still counted in ``total`` and reported explicitly so malformed contracts
+    or unparseable candidates do not silently become false negatives.
     """
     total = 0
     correct = 0
+    wrong = 0
+    uncertain = 0
     by_type: dict[str, dict[str, int]] = {}
+    by_domain: dict[str, dict[str, int]] = {}
+
     for record in records:
         total += 1
-        is_correct = bool(record.get("correct"))
-        if is_correct:
+        status = _record_status(record)
+        if status == "correct":
             correct += 1
+        elif status == "wrong":
+            wrong += 1
+        else:
+            uncertain += 1
+
         decision_type = record.get("decision_type") or "unspecified"
-        bucket = by_type.setdefault(decision_type, {"total": 0, "correct": 0})
+        bucket = by_type.setdefault(decision_type, _bucket())
         bucket["total"] += 1
-        if is_correct:
-            bucket["correct"] += 1
+        bucket[status] += 1
 
-    by_type_summary: dict[str, dict[str, Any]] = {}
-    for decision_type, bucket in sorted(by_type.items()):
-        by_type_summary[decision_type] = {
-            "total": bucket["total"],
-            "correct": bucket["correct"],
-            "accuracy": round(bucket["correct"] / bucket["total"], 4) if bucket["total"] else None,
-        }
+        domain = record.get("decision_domain")
+        domain_key = domain if isinstance(domain, str) and domain.strip() else "unspecified"
+        domain_bucket = by_domain.setdefault(domain_key, _bucket())
+        domain_bucket["total"] += 1
+        domain_bucket[status] += 1
 
+    decidable = correct + wrong
     return {
         "total": total,
+        "decidable": decidable,
         "correct": correct,
-        "accuracy": round(correct / total, 4) if total else None,
-        "by_type": by_type_summary,
+        "wrong": wrong,
+        "uncertain": uncertain,
+        "accuracy": round(correct / decidable, 4) if decidable else None,
+        "by_type": _summarize_buckets(by_type),
+        "by_domain": _summarize_buckets(by_domain),
     }

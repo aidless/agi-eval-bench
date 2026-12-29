@@ -20,9 +20,10 @@
 
 - **离线评测管线搭建**：独立设计面向 LLM / Agent 的本地评测骨架，覆盖样本 schema 校验、规则 rubric 评分、轨迹检查、可靠性与成本汇总、样本审计与 CLI 离线报告全链路；内置 72 条 JSONL 样本，覆盖 8 个领域、4 类答案类型（rubric 49 / exact_match 10 / environment_state 7 / trajectory 6），由构建脚本可复现生成。
 - **规则评分与轨迹归因**：实现加权 rubric 评分（每条检查含 id、非负 weight、predicate、evidence，输出 [0,1] 加权通过率）；exact_match 经确定性归一化后匹配；environment_state 输出缺失 / 不匹配 / 多余字段明细与前后状态快照 diff；轨迹检查覆盖步数、必需 / 禁用工具、重复调用、检索步数与必需 MCP 服务器，违规结果带步骤索引归因。
-- **可靠性与统计指标**：实现 pass@1 / pass@k / stable@k 与无偏 pass@k 估计器；离线统计模块输出 pass rate、Wilson 置信区间、跨模型对比汇总与小样本（阈值 30）提示；重复跑记录先过字段 schema 校验再进入可靠性汇总。
+- **候选决策评分与留出分组**：为 choice/binary/score 决策样本实现可选 decision 块契约校验、候选选择归一化与确定性打分，输出总体及按决策类型的准确率，错误按 invalid/missing/unknown/wrong 归因；报告按 held_out/train/unspecified 分组并写入每条明细，缺失标记不默认归入训练集。
+- **可靠性与统计指标**：实现 pass@1 / pass@k / stable@k 与无偏 pass@k 估计器；离线统计模块输出 pass rate、Wilson 置信区间、跨模型对比汇总与小样本（阈值 30）提示；重复跑记录先过字段 schema 校验再进入可靠性汇总，运行记录字段契约见 `schema/run_record.schema.json`。
 - **数据集质量与污染治理**：实现重复 prompt / 近重复、占位答案、空或通用 rubric、覆盖缺口、领域平衡、答案泄漏、held-out 标记等离线审计；污染比对采用 prompt 与答案的规范化精确匹配 + token 集合 Jaccard 近重复；注册表收录 12 条外部基准元数据（provenance / license / scoring / risk），不复制受限基准原题。
-- **成本口径与质量门禁**：基于 token 计数汇总总成本与 cost-per-correct（硬件成本、人工复核成本、重试等待成本为预留字段，缺失为 None，不从 token 成本估算）；264 项 pytest 覆盖各评分模块、轨迹、报告追溯索引、CLI 端到端与契约边界；CI 配置 ruff lint / format 检查与 pytest + 离线报告 smoke 门禁。
+- **成本口径与质量门禁**：基于 token 计数汇总总成本与 cost-per-correct（硬件成本、人工复核成本、重试等待成本为预留字段，缺失为 None，不从 token 成本估算）；308 项 pytest 覆盖各评分模块、轨迹、报告追溯索引、CLI 端到端与契约边界；CI 配置 ruff lint / format 检查与 pytest + 离线报告 smoke 门禁。
 
 ### 1.2 简历表述诚实备注（不写入 bullet 数字，随项目说明或面试口径保留）
 
@@ -39,7 +40,7 @@
 
 | 岗位要求维度 | 对应项目模块 / 证据 | 现状差距（如实记录） | 投递前需确认或补强 |
 | --- | --- | --- | --- |
-| Python / pytest 测试开发 | Python ≥3.10，运行时仅标准库；264 项 pytest，覆盖 loader、registry、rubric、grading、轨迹、报告追溯索引、CLI 端到端、审计、可靠性、成本、离线统计、沙箱契约、适配器、多模态夹具与 schema 一致性；pytest-cov 离线覆盖率报告 | 个人项目，未在团队协作 CI 流程中实践；无生产代码测试经验；覆盖率只输出报告，未设置 `fail_under` 硬性下限；mypy 为本地可选类型检查，未配置为 CI 步骤 | 确认岗位对 pytest 夹具设计、测试分层、覆盖率阈值的要求；本地跑通 mypy 全量并补强类型标注；准备讲清单元测试、契约测试、CLI smoke 测试的分工 |
+| Python / pytest 测试开发 | Python ≥3.10，运行时仅标准库；308 项 pytest，覆盖 loader、registry、rubric、grading、轨迹、报告追溯索引、CLI 端到端、审计、可靠性、成本、离线统计、沙箱契约、适配器、多模态夹具与 schema 一致性；pytest-cov 离线覆盖率报告 | 个人项目，未在团队协作 CI 流程中实践；无生产代码测试经验；覆盖率只输出报告，未设置 `fail_under` 硬性下限；mypy 为本地可选类型检查，未配置为 CI 步骤 | 确认岗位对 pytest 夹具设计、测试分层、覆盖率阈值的要求；本地跑通 mypy 全量并补强类型标注；准备讲清单元测试、契约测试、CLI smoke 测试的分工 |
 | LLM 评测指标与 rubric 评分 | 加权 rubric（id / weight / predicate / evidence，[0,1] 加权通过率）；exact_match 确定性归一化匹配；environment_state 字段明细与快照 diff；空 expected 的 rubric 检查会被审计拦截 | 评分全部为规则确定性判定，未使用 LLM judge，也未实践裁判模型偏差校准；rubric 基于合成样本设计，未经真实业务任务标注打磨 | 了解 LLM judge 的常见偏差与替代校验思路；准备说明规则评分的适用边界（可判定任务 vs 开放生成任务） |
 | Agent 轨迹评测 | 轨迹要求校验最少 / 最多步数、必需工具、禁用工具、单工具最大重复调用、步骤类型（action / retrieval / mcp / turn）、必需 MCP 服务器、turn 数量与检索步数；违规带步骤索引归因；失败恢复与重复工具调用检测 | 轨迹样本仅 6 条；完整长程轨迹状态链归因尚未落地（step_index 仅把单条快照关联到已记录轨迹中的某一步）；未接入真实 Agent 运行轨迹 | 准备讲清轨迹校验维度与归因粒度；了解主流 Agent benchmark（如 AgentBench）的轨迹记录口径；梳理轨迹类失败的定位路径 |
 | RAG / MCP 评测意识 | 轨迹步骤类型含 retrieval（RAG 检索步数下限）与 mcp（必需 MCP 服务器校验）；注册表含本地 RAG 样本条目；groundedness 领域样本 | 未实现检索质量指标（召回、相关性、引用正确率等）；RAG 评测只覆盖轨迹层面是否发生检索，不评估检索内容质量；无真实 RAG 系统对接经验 | 补充 RAG 评测常见指标（上下文召回、答案忠实度、引用一致性）概念；确认岗位是否要求向量检索、知识库或 MCP 服务开发经验 |
@@ -178,7 +179,7 @@
 
 **回答要点：**
 
-- 264 项 pytest 覆盖：loader 与注册表校验、rubric 评分、grading（environment_state 字段明细、快照对比与嵌套递归 diff）、轨迹校验、报告与 traceability 追溯索引、CLI 端到端与 CLI / README 参数一致性、审计与污染比对、可靠性、成本（含预留扩展字段）、离线统计、沙箱边界与适配器契约、多模态夹具与 schema 一致性。
+- 308 项 pytest 覆盖：loader 与注册表校验、rubric 评分、grading（environment_state 字段明细、快照对比与嵌套递归 diff）、轨迹校验、报告与 traceability 追溯索引、CLI 端到端与 CLI / README 参数一致性、审计与污染比对、可靠性、成本（含预留扩展字段）、离线统计、沙箱边界与适配器契约、多模态夹具与 schema 一致性。
 - 测试使用本地合成夹具（如 external_benchmark_items.jsonl 覆盖精确重叠、近重复重叠与无关记录；media_resources.jsonl 只存资源描述符、不含媒体字节）。
 - CI test job 运行 pytest 与 pytest-cov 离线覆盖率，再跑离线报告与审计报告两条 smoke 命令；lint job 运行 ruff check 与 format check。
 
@@ -220,6 +221,6 @@
 
 - 样本：72 条 JSONL；领域 8 个；难度 easy 22 / medium 28 / hard 22；答案类型 rubric 49 / exact_match 10 / environment_state 7 / trajectory 6。
 - 注册表：12 条外部基准元数据记录；只存 provenance / license / scoring / risk，不复制受限原题。
-- 测试：264 项 pytest；本地离线审计 error = 0、warning = 0。
+- 测试：308 项 pytest；本地离线审计 error = 0、warning = 0。
 - 运行时：Python ≥3.10，仅标准库；dev 依赖 pytest、ruff、pytest-cov、mypy。
 - CI：lint（ruff check + ruff format --check）；test（pytest + pytest-cov + 离线报告 / 审计报告 smoke）；mypy 本地可选，未进入 CI。

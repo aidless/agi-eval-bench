@@ -137,8 +137,8 @@ AS1Bench 面向 Agent 的**局部决策**做基准：
 | 维度 | AS1Bench / Anthropic 概念 | 本仓库状态 | 说明（可追溯到代码） |
 | --- | --- | --- | --- |
 | 评测运行主体 | 真实 Agent 在环境中执行决策轨迹 | **offline contract only** | `sandbox.py` 定义 `CodeTask` / `CodeResult` / runner Protocol 与 stub；无子进程、shell、网络或文件变更；真实执行器须由外部注册适配器提供。 |
-| 决策原语（choice / binary / score 数据结构） | AS1Bench decision primitives | **missing** | 样本 schema 围绕问答、rubric、环境状态与轨迹要求组织；无独立候选决策记录类型；`choices` 仅是选择题答案标签适配。 |
-| 决策准确率 / 失败定位 / 完成验证误判指标 | AS1Bench decision accuracy, failure localization, completion-validation misjudgment | **missing** | 现有指标为离线 pass@1/k、stable@k、rubric 通过率、状态字段匹配与轨迹违例归因；无决策准确率或完成验证误判判定。 |
+| 决策原语（choice / binary / score 数据结构） | AS1Bench decision primitives | **implemented（离线规则版）** | `schema/sample.schema.json` 新增可选 `decision` 块（decision_type/options/correct_option/decision_domain）；`evaluators/decision.py` 做契约校验、候选选择归一化与确定性打分；只评显式决策块，不从自由文本推断选择，无 LLM judge。 |
+| 决策准确率 / 失败定位 / 完成验证误判指标 | AS1Bench decision accuracy, failure localization, completion-validation misjudgment | **部分实现** | `aggregate_decision_accuracy` 输出总体、按 decision_type 与按 decision_domain 标签分组的准确率（空白/缺失 domain 归 `unspecified` 桶，不做自动归类）；每条决策评分带 reason（correct/wrong/invalid_decision_block/missing_or_unparseable_choice/unknown_option）可做失败归因；完成验证误判（completion-validation misjudgment）仍未实现。 |
 | Memory / Relevance / Skill / Rules / Safety 评分维度 | AS1Bench rubric 维度 | **offline contract only** | 规则 rubric 支持自定义谓词、权重与 evidence；Memory / Safety 等维度由样本 rubric 题目承载，无专用维度评分器或安全行为审计。 |
 | Trace scoring（轨迹评分） | AS1Bench trace scoring | **implemented（离线规则版）** | `rubric.py` 校验步数、必需 / 禁用工具、工具重复次数、步骤类型、MCP 服务器、turn 与检索步数；规则确定性判定，非轨迹质量学习评分。 |
 | Rubrics | AS1Bench rubrics | **implemented** | 加权 rubric 谓词评分（exact_match / contains_all / contains_any 等离线谓词），返回 [0,1] 加权通过率。 |
@@ -147,7 +147,7 @@ AS1Bench 面向 Agent 的**局部决策**做基准：
 | Deployment Replay | Anthropic 部署回放 | **missing** | 无部署交互记录回放管线；重复跑记录来自本地 JSONL，不含真实会话历史回放。 |
 | Automated Audits（运行 Agent 的自适应行为审计） | Anthropic 自动化行为审计 | **offline contract only（数据集审计，非行为审计）** | **`audit.py` 审计数据集质量：重复 prompt、占位答案、空 / 通用 rubric、覆盖缺口、领域平衡、样本内泄漏信号；它不是对运行中 Agent 的自适应行为审计，不得描述为行为审计、越界或欺骗检测。** |
 | Static Targeted | Anthropic 静态定向测试 | **offline contract only** | 离线样本与夹具承担静态题目作用；风险标签写入注册表元数据；无定向风险行为触发 harness 或对抗执行环境。 |
-| Held-out Training Tasks | Anthropic 留出训练任务 | **offline contract only** | `metadata.held_out` 仅为布尔合法性校验标记；无留出任务分组、独立留出指标或泛化报告。 |
+| Held-out Training Tasks | Anthropic 留出训练任务 | **implemented（分组与明细，独立指标未实现）** | `metadata.held_out` 布尔标记在报告中分为 held_out/train/unspecified 三组并写入每条 detail；尚未按组分别计算准确率/置信区间，也无泛化结论。 |
 | 鲁莽越界 / 作弊捷径 / 奖励黑客 / 欺骗检测 | Anthropic 定向风险 | **missing** | 仓库不检测 Agent 行为风险；`contamination.py` 只做样本与外部副本的词法重叠复核线索。 |
 | 污染（训练数据泄漏）检测 | 基准治理通用项（跨范式） | **implemented（词法离线版）** | 规范化精确指纹 + token 集合 Jaccard，对 prompt / 答案比对；无语义嵌入相似度。 |
 | 可靠性 / 成本 / 统计汇总 | 评测工程支撑项（非对齐方法） | **implemented** | pass@k、stable@k、无偏 pass@k、token 成本与 cost-per-correct、Wilson 区间与小样本提示；均为本地离线描述性估计。 |
@@ -156,13 +156,13 @@ AS1Bench 面向 Agent 的**局部决策**做基准：
 
 - 本仓库是**离线确定性评测框架 + 数据集治理门禁**：无 LLM judge、无网络访问、无真实 Agent runner。
 - `evaluators/audit.py` 审计的是**数据集质量**（重复、占位、空 rubric、覆盖、平衡、样本内泄漏信号）；**不是**对运行中 Agent 的自适应行为审计。
-- **缺失**：prefill / rollout 模拟器、候选决策 schema、留出子集分组报告；RCT 对照组字段；语义嵌入污染检查。
+- **缺失**：prefill / rollout 模拟器、留出子集独立准确率与置信区间、完成验证误判判定、RCT 对照组字段；语义嵌入污染检查。候选决策 schema、决策分类型准确率与 held-out 分组已在 `c45df1c` 落地。
 - 现有 audit / reliability / report 输出为本地离线描述性估计；**不得**声称在线排名、模型 superiority、团队规模或外部采用情况。
 - Demo 价格、成绩与轨迹为离线桩输出，仅演示字段形状，不是评测证据。
 
 ## 附：本仓库关键事实速查
 
-- 本地 HEAD：`88028f5`；**264 项 pytest** 通过（覆盖率约 **98%**）；ruff check / format 通过；
+- 本地 HEAD：`c45df1c`；**308 项 pytest** 通过（离线覆盖率 **97%**（branch 口径，当前套件实测））；ruff check / format 通过；
 - 样本 72 条、8 领域；难度 22 / 28 / 22；答案类型 49 / 10 / 7 / 6；
 - 外部基准注册表 12 条元数据；
 - 成本模块：token 计价 + `cost_per_correct` + 三项预留扩展成本字段；

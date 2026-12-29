@@ -44,6 +44,7 @@ class RunSummary:
     traceability: dict[str, Any] = field(default_factory=dict)
     reliability: dict[str, Any] | None = None
     decision_summary: dict[str, Any] | None = None
+    parse_diagnostics: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -65,6 +66,7 @@ class RunSummary:
             "traceability": self.traceability,
             "reliability": self.reliability,
             "decision_summary": self.decision_summary,
+            "parse_diagnostics": self.parse_diagnostics,
         }
 
 
@@ -95,6 +97,7 @@ def evaluate_offline(
     k: int = 1,
     model_version: str | None = None,
     vcs_commit: str | None = None,
+    parse_diagnostics: dict[str, Any] | None = None,
 ) -> RunSummary:
     sample_list = list(samples)
     summary = RunSummary()
@@ -103,6 +106,7 @@ def evaluate_offline(
         vcs_commit=vcs_commit,
     )
     summary.metadata["dataset_fingerprint"] = dataset_fingerprint(sample_list)
+    summary.parse_diagnostics = parse_diagnostics
     for group in ("held_out", "train", "unspecified"):
         summary.by_held_out[group] += 0
     rubric_scores: list[float] = []

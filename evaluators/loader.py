@@ -2,13 +2,25 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from .decision import validate_decision_block
+from .parsing import (
+    DUPLICATE_ID,
+    INVALID_ENUM,
+    INVALID_VALUE,
+    MISSING_FIELD,
+    TYPE_ERROR,
+    EvaluationParseError,
+    ParseIssue,
+    classify_validation_message,
+    collect_jsonl_file,
+    first_field_path,
+    make_validation_error,
+)
 
 DOMAINS = {
     "reasoning.transfer",
@@ -55,32 +67,179 @@ class Sample:
     raw: dict[str, Any] = field(default_factory=dict, repr=False)
 
 
-def _require_string(item: dict[str, Any], key: str, index: int) -> str:
+@dataclass(frozen=True)
+class SampleLoadResult:
+    """Loaded samples plus structured parse/validation diagnostics."""
+
+    samples: list[Sample]
+    report: dict[str, Any]
+    issues: list[ParseIssue]
+
+
+def _validation_error(
+    category: str,
+    message: str,
+    *,
+    index: int,
+    source_path: Path | None,
+    line_number: int | None,
+    field_path: str | None,
+    raw_excerpt: str | None,
+) -> EvaluationParseError:
+    return make_validation_error(
+        category,
+        message,
+        file_path=source_path,
+        line_number=line_number,
+        field_path=field_path,
+        raw_excerpt=raw_excerpt,
+    )
+
+
+def _require_string(
+    item: dict[str, Any],
+    key: str,
+    index: int,
+    *,
+    source_path: Path | None = None,
+    line_number: int | None = None,
+    raw_excerpt: str | None = None,
+) -> str:
     value = item.get(key)
-    if not isinstance(value, str) or not value.strip():
-        raise ValueError(f"sample {index}: field `{key}` must be a non-empty string")
-    return value
+    if key not in item or value is None:
+        category = MISSING_FIELD
+    elif not isinstance(value, str):
+        category = TYPE_ERROR
+    elif not value.strip():
+        category = INVALID_VALUE
+    else:
+        return value
+    message = f"sample {index}: field `{key}` must be a non-empty string"
+    raise _validation_error(
+        category,
+        message,
+        index=index,
+        source_path=source_path,
+        line_number=line_number,
+        field_path=key,
+        raw_excerpt=raw_excerpt,
+    )
 
 
-def _validate_enum(value: str, allowed: set[str], field_name: str, index: int) -> str:
+def _validate_enum(
+    value: str,
+    allowed: set[str],
+    field_name: str,
+    index: int,
+    *,
+    source_path: Path | None = None,
+    line_number: int | None = None,
+    raw_excerpt: str | None = None,
+) -> str:
     if value not in allowed:
-        raise ValueError(f"sample {index}: `{field_name}` is invalid: {value!r}")
+        message = f"sample {index}: `{field_name}` is invalid: {value!r}"
+        raise _validation_error(
+            INVALID_ENUM,
+            message,
+            index=index,
+            source_path=source_path,
+            line_number=line_number,
+            field_path=field_name,
+            raw_excerpt=raw_excerpt,
+        )
     return value
 
 
-def _validate_sample(item: Any, index: int) -> Sample:
+def _validate_sample(
+    item: Any,
+    index: int,
+    *,
+    source_path: Path | None = None,
+    line_number: int | None = None,
+    raw_excerpt: str | None = None,
+) -> Sample:
     if not isinstance(item, dict):
-        raise ValueError(f"sample {index}: entry must be a JSON object")
-    sample_id = _require_string(item, "id", index)
-    version = _require_string(item, "version", index)
-    domain = _validate_enum(_require_string(item, "domain", index), DOMAINS, "domain", index)
+        raise _validation_error(
+            "not_object",
+            f"sample {index}: entry must be a JSON object",
+            index=index,
+            source_path=source_path,
+            line_number=line_number,
+            field_path=None,
+            raw_excerpt=raw_excerpt,
+        )
+    sample_id = _require_string(
+        item,
+        "id",
+        index,
+        source_path=source_path,
+        line_number=line_number,
+        raw_excerpt=raw_excerpt,
+    )
+    version = _require_string(
+        item,
+        "version",
+        index,
+        source_path=source_path,
+        line_number=line_number,
+        raw_excerpt=raw_excerpt,
+    )
+    domain = _validate_enum(
+        _require_string(
+            item,
+            "domain",
+            index,
+            source_path=source_path,
+            line_number=line_number,
+            raw_excerpt=raw_excerpt,
+        ),
+        DOMAINS,
+        "domain",
+        index,
+        source_path=source_path,
+        line_number=line_number,
+        raw_excerpt=raw_excerpt,
+    )
     task_type = _validate_enum(
-        _require_string(item, "task_type", index), TASK_TYPES, "task_type", index
+        _require_string(
+            item,
+            "task_type",
+            index,
+            source_path=source_path,
+            line_number=line_number,
+            raw_excerpt=raw_excerpt,
+        ),
+        TASK_TYPES,
+        "task_type",
+        index,
+        source_path=source_path,
+        line_number=line_number,
+        raw_excerpt=raw_excerpt,
     )
     difficulty = _validate_enum(
-        _require_string(item, "difficulty", index), DIFFICULTIES, "difficulty", index
+        _require_string(
+            item,
+            "difficulty",
+            index,
+            source_path=source_path,
+            line_number=line_number,
+            raw_excerpt=raw_excerpt,
+        ),
+        DIFFICULTIES,
+        "difficulty",
+        index,
+        source_path=source_path,
+        line_number=line_number,
+        raw_excerpt=raw_excerpt,
     )
-    prompt = _require_string(item, "prompt", index)
+    prompt = _require_string(
+        item,
+        "prompt",
+        index,
+        source_path=source_path,
+        line_number=line_number,
+        raw_excerpt=raw_excerpt,
+    )
 
     context = item.get("context", [])
     if not isinstance(context, list) or any(not isinstance(x, str) for x in context):
@@ -173,20 +332,75 @@ def _validate_sample(item: Any, index: int) -> Sample:
     )
 
 
-def load_jsonl(path: Path) -> list[Sample]:
-    if not path.exists():
-        raise FileNotFoundError(path)
+def load_jsonl_with_diagnostics(path: Path | str) -> SampleLoadResult:
+    """Load samples and retain parse/schema failures instead of silently skip."""
+    source = Path(path)
+    report = collect_jsonl_file(source)
     samples: list[Sample] = []
+    issues = list(report.issues)
     seen_ids: set[str] = set()
-    for index, line in enumerate(path.read_text(encoding="utf-8").splitlines()):
-        if not line.strip():
+
+    for row in report.rows:
+        index = row.line_number - 1
+        try:
+            sample = _validate_sample(
+                row.record,
+                index,
+                source_path=source,
+                line_number=row.line_number,
+                raw_excerpt=row.raw_excerpt,
+            )
+        except EvaluationParseError as exc:
+            issues.append(exc.issue)
+            report.validation_failures += 1
             continue
-        sample = _validate_sample(json.loads(line), index)
+        except ValueError as exc:
+            issues.append(
+                ParseIssue(
+                    category=classify_validation_message(str(exc)),
+                    message=str(exc),
+                    file_path=str(source),
+                    line_number=row.line_number,
+                    field_path=first_field_path(str(exc)),
+                    raw_excerpt=row.raw_excerpt,
+                )
+            )
+            report.validation_failures += 1
+            continue
+
         if sample.sample_id in seen_ids:
-            raise ValueError(f"duplicate sample id: {sample.sample_id}")
+            issues.append(
+                ParseIssue(
+                    category=DUPLICATE_ID,
+                    message=f"duplicate sample id: {sample.sample_id}",
+                    file_path=str(source),
+                    line_number=row.line_number,
+                    field_path="id",
+                    sample_id=sample.sample_id,
+                    raw_excerpt=row.raw_excerpt,
+                )
+            )
+            report.validation_failures += 1
+            continue
+
         seen_ids.add(sample.sample_id)
         samples.append(sample)
-    return samples
+
+    report.issues = issues
+    if report.parse_failures or report.validation_failures:
+        report.status = "completed_with_errors"
+    elif report.status != "empty":
+        report.status = "ok"
+    return SampleLoadResult(samples, report.to_dict(), issues)
+
+
+def load_jsonl(path: Path | str) -> list[Sample]:
+    """Strictly load and validate a sample JSONL file."""
+    result = load_jsonl_with_diagnostics(path)
+    error_issues = [issue for issue in result.issues if issue.severity == "error"]
+    if error_issues:
+        raise EvaluationParseError(error_issues[0])
+    return result.samples
 
 
 def sample_by_id(samples: Iterable[Sample], sample_id: str) -> Sample | None:

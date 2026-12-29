@@ -7,23 +7,39 @@ not download questions, enforce benchmark redistribution terms, or execute code.
 
 from __future__ import annotations
 
-import json
 import re
 from pathlib import Path
 from typing import Any
 
 from .adapters import convert_records, external_item_to_sample
+from .parsing import (
+    EvaluationParseError,
+    classify_validation_message,
+    first_field_path,
+    make_validation_error,
+    parse_jsonl_file,
+)
 
 
 def _jsonl(path: Path | str) -> list[dict[str, Any]]:
-    source = Path(path)
-    if not source.exists():
-        raise FileNotFoundError(source)
-    records: list[dict[str, Any]] = []
-    for line in source.read_text(encoding="utf-8").splitlines():
-        if line.strip():
-            records.append(json.loads(line))
-    return records
+    return parse_jsonl_file(path)
+
+
+def _wrap_record_error(
+    exc: ValueError,
+    path: Path | str,
+    index: int,
+    record: dict[str, Any],
+) -> EvaluationParseError:
+    message = str(exc)
+    return make_validation_error(
+        classify_validation_message(message),
+        message,
+        file_path=path,
+        line_number=index + 1,
+        field_path=first_field_path(message),
+        raw_excerpt=str(record)[:500],
+    )
 
 
 def parse_gsm8k_record(record: dict[str, Any], *, index: int) -> dict[str, Any]:
@@ -66,7 +82,14 @@ def parse_gsm8k_record(record: dict[str, Any], *, index: int) -> dict[str, Any]:
 
 def load_gsm8k_jsonl(path: Path | str) -> list[dict[str, Any]]:
     records = _jsonl(path)
-    parsed = [parse_gsm8k_record(record, index=i) for i, record in enumerate(records)]
+    parsed: list[dict[str, Any]] = []
+    for i, record in enumerate(records):
+        try:
+            parsed.append(parse_gsm8k_record(record, index=i))
+        except EvaluationParseError:
+            raise
+        except ValueError as exc:
+            raise _wrap_record_error(exc, path, i, record) from exc
     return convert_records(parsed, "gsm8k")
 
 
@@ -112,7 +135,14 @@ def parse_humaneval_record(record: dict[str, Any], *, index: int) -> dict[str, A
 
 def load_humaneval_jsonl(path: Path | str) -> list[dict[str, Any]]:
     records = _jsonl(path)
-    parsed = [parse_humaneval_record(record, index=i) for i, record in enumerate(records)]
+    parsed: list[dict[str, Any]] = []
+    for i, record in enumerate(records):
+        try:
+            parsed.append(parse_humaneval_record(record, index=i))
+        except EvaluationParseError:
+            raise
+        except ValueError as exc:
+            raise _wrap_record_error(exc, path, i, record) from exc
     return convert_records(parsed, "humaneval")
 
 
@@ -122,4 +152,12 @@ def load_benchmark_jsonl(path: Path | str, benchmark_key: str) -> list[dict[str,
     if benchmark_key == "humaneval":
         return load_humaneval_jsonl(path)
     records = _jsonl(path)
-    return [external_item_to_sample(record, benchmark_key) for record in records]
+    samples: list[dict[str, Any]] = []
+    for i, record in enumerate(records):
+        try:
+            samples.append(external_item_to_sample(record, benchmark_key))
+        except EvaluationParseError:
+            raise
+        except ValueError as exc:
+            raise _wrap_record_error(exc, path, i, record) from exc
+    return samples

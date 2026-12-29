@@ -11,6 +11,12 @@ from .grading import (
 )
 from .loader import Sample, load_jsonl, sample_by_id
 from .multimodal import MediaResource, sample_modalities, validate_multimodal_resources
+from .parsing import (
+    EvaluationParseError,
+    ParseIssue,
+    collect_jsonl_file,
+    filename_keyword_clue,
+)
 from .registry import BenchmarkRecord, load_registry
 from .report import RunSummary, evaluate_offline, write_json_report
 from .rubric import RubricResult, TrajectoryResult, check_trajectory, score_rubric
@@ -36,8 +42,10 @@ __all__ = [
     "CodeResult",
     "CodeSandboxRunner",
     "CodeTask",
+    "EvaluationParseError",
     "GradeResult",
     "MediaResource",
+    "ParseIssue",
     "RubricResult",
     "RunSummary",
     "RunnerCapabilities",
@@ -48,11 +56,13 @@ __all__ = [
     "build_task",
     "check_trajectory",
     "classify_failure",
+    "collect_jsonl_file",
     "convert_records",
     "default_runner_factory",
     "diff_state_snapshots",
     "evaluate_offline",
     "external_item_to_sample",
+    "filename_keyword_clue",
     "grade_environment_state",
     "grade_exact_match",
     "grade_sample_answer",

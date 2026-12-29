@@ -8,11 +8,11 @@ does not fetch restricted benchmark questions or redistribute them.
 
 from __future__ import annotations
 
-import json
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
+from .parsing import parse_jsonl_file
 from .registry import load_registry  # noqa: F401  # re-exported for adapter callers
 
 ALLOWED_FAMILIES = {
@@ -158,9 +158,4 @@ def convert_records(records: Iterable[dict[str, Any]], benchmark_key: str) -> li
 
 
 def load_external_jsonl(path: Path | str) -> list[dict[str, Any]]:
-    source = Path(path)
-    if not source.exists():
-        raise FileNotFoundError(source)
-    return [
-        json.loads(line) for line in source.read_text(encoding="utf-8").splitlines() if line.strip()
-    ]
+    return parse_jsonl_file(path)

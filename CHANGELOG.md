@@ -26,6 +26,19 @@ semantic versioning.
 - Tests: `tests/test_parser_diagnostics.py` adds 12 parser-specific cases;
   full suite is 308 passed. `ruff check` and `ruff format --check` pass.
 
+### Added — Schema↔validator bidirectional consistency (R6 remainder)
+
+- `tests/test_runs.py`: new `test_run_record_schema_property_types_cover_validator_rules`
+  reverses the existing schema→validator checks: every typed property in
+  `schema/run_record.schema.json` gets a violating value (wrong type, below
+  `minimum`, shorter than `minLength`) that `validate_run_record` must reject,
+  unknown extra fields must stay accepted (`additionalProperties: true`), and
+  any schema property without a rejection case fails the test. Full suite 309
+  passed.
+- Lint note: ruff 0.17.0 via `uvx` still reports 134 E501/RUF001 on the
+  non-ASCII local path (per-file-ignores not matched); pure-ASCII copy is
+  clean (74 files already formatted).
+
 ### Added — Candidate decision sample contract and offline decision accuracy (R13)
 
 - `schema/sample.schema.json`: optional `decision` block (`decision_type`

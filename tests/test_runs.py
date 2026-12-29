@@ -151,6 +151,39 @@ def test_run_record_schema_documents_id_alias_for_sample_id() -> None:
     assert "alias" in properties["id"]["description"].lower()
 
 
+def test_run_record_schema_property_types_cover_validator_rules() -> None:
+    """Reverse direction: every typed schema property is enforced by the Python validator."""
+    properties = RUN_RECORD_SCHEMA["properties"]
+    outcome = {
+        "sample_id": lambda v: {"sample_id": v},
+        "id": lambda v: {"id": v},
+        "passed": lambda v: {"sample_id": "A", "passed": v},
+        "run": lambda v: {"sample_id": "A", "run": v},
+        "trajectory": lambda v: {"sample_id": "A", "trajectory": v},
+    }
+    bad_value = {"string": 7, "boolean": "yes", "integer": "x", "number": "x", "array": {}}
+    for key, spec in properties.items():
+        if key in _NUMERIC_KEYS:
+            rejects = [bad_value[spec["type"]], -(spec.get("minimum", 0) + 1)]
+            for value in rejects:
+                with pytest.raises(ValueError):
+                    validate_run_record({"sample_id": "A", key: value}, 0)
+            continue
+        else:
+            assert key in outcome, f"schema property `{key}` has no validator rejection case"
+            record = outcome[key]
+            rejects = [bad_value[spec["type"]]]
+            if isinstance(v := spec.get("minLength"), int):
+                rejects.append(" " * v)
+            if isinstance(v := spec.get("minimum"), int):
+                rejects.append(v - 1)
+        for value in rejects:
+            with pytest.raises(ValueError):
+                validate_run_record(record(value), 0)
+    assert RUN_RECORD_SCHEMA.get("additionalProperties") is True
+    assert validate_run_record({"sample_id": "A", "unknown_field": 1}, 0) == "A"
+
+
 def test_validator_still_rejects_missing_sample_id_or_alias() -> None:
     with pytest.raises(ValueError, match="missing non-empty `sample_id`"):
         validate_run_record({"passed": True}, 0)

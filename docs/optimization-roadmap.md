@@ -25,7 +25,7 @@
 - **已有能力**：`pyproject.toml` 配置了 coverage 运行与报告（`branch = true`、`show_missing = true`）；`mypy` 声明在 `[project.optional-dependencies] dev` 中；CI test job 通过 `pytest -q --cov=evaluators --cov-report=term` 生成离线覆盖率报告。
 - **诚实边界**：当前 CI 只有 lint job（`ruff check`、`ruff format --check`）和 test job（pytest + pytest-cov）；**mypy 未配置为 CI 步骤**。本轮复核本机未安装 mypy，无法验证 `mypy evaluators` 全量通过，因此不强行把 mypy 加入 CI；覆盖率目前只输出报告，`pyproject.toml` 未设置 `fail_under` 硬性下限阈值。
 - **优化动作（计划）**：先在本地让 `mypy evaluators` 全量通过并补齐类型标注；再评估是否把 mypy 加入 CI、是否给关键模块设置覆盖率下限阈值；阈值选取需以现有测试覆盖基线为依据，不为达标而弱化测试断言。
-- **对应测试 / 证据**：`.github/workflows/ci.yml` 的 lint 与 test job；`pyproject.toml` 的 `[tool.coverage]` 与 `[tool.mypy]` 段；现有 pytest 套件（264 项）作为覆盖率统计对象。
+- **对应测试 / 证据**：`.github/workflows/ci.yml` 的 lint 与 test job；`pyproject.toml` 的 `[tool.coverage]` 与 `[tool.mypy]` 段；现有 pytest 套件（305 项）作为覆盖率统计对象。
 - **面试表述**：“类型检查和覆盖率是可选 dev 门禁；当前 CI 拦截 ruff 与 pytest，mypy 是本地可选步骤，是否进 CI 是一个基于覆盖率基线和类型标注完整度的工程决策，我不会把它说成已经在 CI 中强制。”
 
 ### R2 README / CLI 演示命令与文档口径一致性
@@ -76,20 +76,21 @@
 - **诚实边界**：分组只是离线描述性切分标签，不构成泛化能力评测、独立留出指标或线上排名；报告不运行候选代码、不调用模型、不访问网络。
 - **明确未实现（NOT implemented，不得在简历或面试中表述为现有功能）**：
   - prefill / rollout 模拟器（提示预填充与 rollout 过程仿真）；
-  - 对运行中 Agent 的自适应行为审计（adaptive behavior audit of a running Agent）；
-  - 候选决策选项 schema（candidate decision option schema）。
+  - 对运行中 Agent 的自适应行为审计（adaptive behavior audit of a running Agent）。
+
+  注：候选决策选项 schema 已在 R13 落地，不再属于未实现项。
 - **优化动作（计划）**：在真实运行记录接入后再评估留出子集独立指标与泛化报告；上述三项未实现能力保持计划状态，不在离线模块内模拟。
 - **对应测试 / 证据**：`tests/test_loader.py` metadata `held_out` 透传用例；`tests/test_report.py` 三组计数拆分、缺失 / None / 非布尔归入 `unspecified`、默认样本不计入 held_out 用例；`evaluators/report.py`、`evaluators/loader.py`、`schema/sample.schema.json`。
-- **面试表述**：“报告只做离线 held-out / train / unspecified 标签分组；模拟器、运行中 Agent 的行为审计和候选决策 schema 都还没有实现，当前不提供在线评测或自适应行为结论。”
+- **面试表述**：“报告只做离线 held-out / train / unspecified 标签分组；模拟器和运行中 Agent 的行为审计仍未实现，候选决策 schema 已在 R13 落地，当前不提供在线评测或自适应行为结论。”
 
 ### R13 候选决策样本契约与离线决策准确率（已落地）
 
-- **已有能力**：`schema/sample.schema.json` 新增可选 `decision` 块（`decision_type` 为 choice / binary / score，`options` 带 id/text，`correct_option`，可选 `decision_domain`）；`evaluators/decision.py` 提供纯函数 `validate_decision_block`（选项唯一、binary 恰好两项、correct_option 在选项内）、`score_decision`（接受字符串或 `{choice/option/selected}` 映射，区分 correct / wrong / unknown_option / missing_or_unparseable_choice / invalid_decision_block）与 `aggregate_decision_accuracy`（总体与按 decision_type 的准确率）；`loader.py` 在加载时对畸形 decision 块直接报错；`report.py` 对带 decision 块的样本逐题评分并在 `decision_summary` 输出总体与分类型准确率，detail 挂 `decision` 字段。
+- **已有能力**：`schema/sample.schema.json` 新增可选 `decision` 块（`decision_type` 为 choice / binary / score，`options` 带 id/text，`correct_option`，可选 `decision_domain`）；`evaluators/decision.py` 提供纯函数 `validate_decision_block`（选项唯一、binary 恰好两项、correct_option 在选项内）、`score_decision`（接受字符串或 `{choice/option/selected}` 映射，区分 correct / wrong / unknown_option / missing_or_unparseable_choice / invalid_decision_block）与 `aggregate_decision_accuracy`（总体、按 decision_type 与按 decision_domain 的准确率；domain 缺失/空白归 `unspecified` 桶，只做离线标签分组，不做自动归类）；`loader.py` 在加载时对畸形 decision 块直接报错（含空白/非字符串 `decision_domain`）；`report.py` 对带 decision 块的样本逐题评分并在 `decision_summary` 输出总体、分类型与分领域准确率，detail 挂 `decision` 字段（含 `decision_domain`）。
 - **诚实边界**：这是对显式候选选项的离线选择评分，不做自由文本决策推断，不调用模型，不运行候选代码；当前 72 条样本均未填充 decision 块，`decision_summary` 仅在传入带 decision 的样本时出现，不代表真实 Agent 决策能力。
-- **明确未实现（NOT implemented）**：决策领域标签的自动归类、决策错误的失败步骤定位命中、完成验证误接受/误拒绝统计，仍为后续计划；不把 choice 准确率表述为真实任务决策正确率。
-- **优化动作（计划）**：补充 decision_domain 分组统计与决策错误归因；接入真实轨迹后再评估失败步骤定位命中与完成验证误判；新增决策样本必须通过 loader 校验与 schema 枚举。
-- **对应测试 / 证据**：`tests/test_decision.py`（校验、字符串/映射选择、未知选项、缺选项、非法块、按类型聚合、loader 畸形拒绝、report 集成）；`evaluators/decision.py`、`evaluators/loader.py`、`evaluators/report.py`、`schema/sample.schema.json`。
-- **面试表述**：“决策样本先把候选选项、标准答案和决策类型固化成离线契约，评分只比对选中的选项 id，可统计总体和分类型选择准确率；它不推断自由文本决策，也不代表真实 Agent 决策水平。”
+- **明确未实现（NOT implemented）**：决策领域标签的自动归类（当前只按 `decision_domain` 标签分组）、决策错误的失败步骤定位命中、完成验证误接受/误拒绝统计，仍为后续计划；不把 choice 准确率表述为真实任务决策正确率。
+- **优化动作（已落地/计划）**：decision_domain 分组统计已落地（`by_domain`，`unspecified` 桶显式计数）；下一步仍为决策错误归因（失败步骤定位命中、完成验证误判）；新增决策样本必须通过 loader 校验与 schema 枚举。
+- **对应测试 / 证据**：`tests/test_decision.py`（校验、字符串/映射选择、未知选项、缺选项、非法块、按类型聚合、decision_domain 记录/非法值拒绝/按领域聚合与 report 集成、loader 畸形拒绝、report 集成）；`evaluators/decision.py`、`evaluators/loader.py`、`evaluators/report.py`、`schema/sample.schema.json`。
+- **面试表述**：“决策样本先把候选选项、标准答案和决策类型固化成离线契约，评分只比对选中的选项 id，可统计总体、分类型与按 decision_domain 标签分组的准确率（空白/缺失进 unspecified 桶，不确定不计入准确率分母）；它不推断自由文本决策，也不代表真实 Agent 决策水平。”
 
 ## P2 — 接入外部真实对象后落地（当前仅计划）
 
@@ -138,6 +139,6 @@
 ## 现状核对基线（本地离线运行）
 
 - 样本：72 条；难度 easy 22、medium 28、hard 22；答案类型 rubric 49、exact_match 10、environment_state 7、trajectory 6。
-- 测试：285 项 pytest（本地离线覆盖率约 98%）；门禁另含 `ruff check .` 与 `ruff format --check .`。
+- 测试：305 项 pytest（本地离线覆盖率 97%（branch 口径，当前套件实测））；门禁另含 `ruff check .` 与 `ruff format --check .`。
 - CI：lint job 运行 ruff lint / format；test job 安装 dev extras 后运行 pytest 与 pytest-cov 离线覆盖率；mypy 为 dev extras 中的本地可选类型检查，未进入 CI 步骤。
 - 上述数字以本地仓库当前提交的实测结果为准；路线条目在落地后应回到本节更新对应基线。

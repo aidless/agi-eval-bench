@@ -31,11 +31,12 @@ data/samples.jsonl ──► loader.py（枚举/字段校验，Sample 记录）
 
 - **72 条离线 JSONL 样本**（`data/samples.jsonl`，由 `scripts/build_samples.py` 可复现生成），覆盖 8 个领域：推理迁移、groundedness、工具使用、长程规划、自我认知、对抗鲁棒性、事实一致性、效率资源；难度 easy 22 / medium 28 / hard 22；答案类型 rubric 49、exact_match 10、environment_state 7、trajectory 6；每条都有可判定答案、具体 rubric 和 cost_profile。
 - **外部基准注册表**（`registry/external_benchmarks.jsonl`）：MMLU-Pro、GPQA Diamond、GSM8K、MATH、HumanEval、MBPP、SWE-bench Verified、AgentBench、IFEval、TruthfulQA、本地 RAG 样本、LongBench，仅记录 provenance / license / scoring / risk 元数据。
-- **校验与评分**：样本 schema 校验（`evaluators/loader.py`）、注册表元数据校验（`evaluators/registry.py`）、规则 rubric 加权评分（`evaluators/rubric.py`）、`exact_match` 与 `environment_state` 离线评分（`evaluators/grading.py`，含缺失/不匹配/多余字段明细与前后状态快照对比辅助函数）、轨迹步骤/工具/重复调用与 RAG 检索 / MCP 调用 / 多轮 turn 检查、离线汇总报告（`evaluators/report.py`）、样本审计与外部污染比对（`evaluators/audit.py`、`evaluators/contamination.py`）。
-- **可靠性与成本**（`evaluators/reliability.py`、`evaluators/cost.py`）：pass@1 / pass@k / stable@k、无偏 pass@k 估计器、失败恢复、重复工具调用、token/耗时汇总，以及按输入/输出单价计算的总成本与每元正确成本；重复跑记录由 `evaluators/runs.py` 从本地 JSONL 分组加载。
+- **校验与评分**：样本 schema 校验（`evaluators/loader.py`）、注册表元数据校验（`evaluators/registry.py`）、规则 rubric 加权评分（`evaluators/rubric.py`）、`exact_match` 与 `environment_state` 离线评分（`evaluators/grading.py`，含缺失/不匹配/多余字段明细与前后状态快照对比辅助函数）、轨迹步骤/工具/重复调用与 RAG 检索 / MCP 调用 / 多轮 turn 检查、候选决策块（choice/binary/score）契约校验与分类型准确率（`evaluators/decision.py`）、held-out 样本分组、离线汇总报告（`evaluators/report.py`）、样本审计与外部污染比对（`evaluators/audit.py`、`evaluators/contamination.py`）。
+- **解析可靠性**（`evaluators/parsing.py`）：JSON/JSONL 解析错误按语法、截断、编码、非对象、缺字段、类型错误、枚举越界、嵌套结构、重复 ID、样本 ID 不匹配等类别结构化；失败行保留文件路径、行号、列号、字段、样本 ID 与原始片段，不做静默跳过。CLI 报告输出 `parse_diagnostics`，决策契约失败输出 `uncertain` 并与可判定样本分开统计；文件名/路径关键词只生成低置信度线索，不能单独作为违规证据。
+- **可靠性与成本**（`evaluators/reliability.py`、`evaluators/cost.py`）：pass@1 / pass@k / stable@k、无偏 pass@k 估计器、失败恢复、重复工具调用、token/耗时汇总，以及按输入/输出单价计算的总成本与每元正确成本；重复跑记录由 `evaluators/runs.py` 从本地 JSONL 分组加载，字段契约见 `schema/run_record.schema.json`（文档化 Schema，运行时仍为纯 Python 校验）；可靠性聚合附带小样本提示。
 - **离线统计**（`evaluators/stats.py`）：pass rate、Wilson 置信区间、跨模型对比汇总与样本量提示；纯 stdlib、确定性、无随机采样，区间仅作为本地离线描述性估计。
 - **归一化转换**（`transforms/normalize.py`、`evaluators/textnorm.py`）：文本、数字、列表规范化与确定性 token 重叠工具。
-- **JSON Schema**（`schema/sample.schema.json`）描述样本结构；`tests/` 共 **264 项 pytest**（本地实测，覆盖率约 **98%**），覆盖 loader、registry、rubric、grading、轨迹、报告（含追溯索引）、CLI 端到端与参数一致性、审计、可靠性、成本（含预留扩展字段）、离线统计、沙箱边界与适配器契约、多模态夹具与 schema 一致性。CI 的 lint job 运行 `ruff check` 与 `ruff format --check`；test job 安装 dev extras 后运行 pytest 与 pytest-cov 离线覆盖率；`mypy` 属于 dev extras 中的本地可选类型检查，未配置为 CI 步骤。
+- **JSON Schema**（`schema/sample.schema.json`）描述样本结构；`tests/` 共 **305 项 pytest**（本地实测；离线覆盖率 **97%**（branch 口径），同一套件在 ASCII 路径副本上测得），覆盖 loader、registry、rubric、grading、轨迹、报告（含追溯索引与解析诊断）、CLI 端到端与参数一致性、审计、可靠性、成本（含预留扩展字段）、离线统计、沙箱边界与适配器契约、多模态夹具、schema 一致性与解析器专项错误分类。CI 的 lint job 运行 `ruff check` 与 `ruff format --check`；test job 安装 dev extras 后运行 pytest 与 pytest-cov 离线覆盖率；`mypy` 属于 dev extras 中的本地可选类型检查，未配置为 CI 步骤。
 
 ## 目录
 
@@ -45,6 +46,7 @@ registry/external_benchmarks.jsonl  外部基准 provenance / license / scoring 
 schema/sample.schema.json           样本 JSON Schema
 evaluators/
   loader.py                         样本加载与枚举/字段校验
+  parsing.py                        JSON/JSONL 错误分类、原始片段与解析诊断
   registry.py                       基准注册表加载与分组
   rubric.py                         加权 rubric 评分 + 轨迹检查（含步骤级归因）
   grading.py                        exact_match / environment_state 评分 + 状态快照对比

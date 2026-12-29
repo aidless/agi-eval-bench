@@ -6,6 +6,26 @@ semantic versioning.
 
 ## [Unreleased]
 
+### Added — Structured parser diagnostics and uncertain decision states (R14)
+
+- `evaluators/parsing.py` adds stable parse error categories, bounded raw
+  excerpts, physical line/column evidence, JSONL parse reports, and a
+  filename/path keyword clue that is explicitly low-confidence and cannot
+  establish a violation by itself.
+- Sample, run, benchmark, adapter and registry JSONL readers now preserve
+  file path, line number, field path, sample id and original fragment for
+  syntax, encoding, missing-field, type, enum, structure and duplicate-id
+  failures. Strict callers still receive `EvaluationParseError`; CLI loads
+  diagnostics and continues with valid rows while reporting failures instead
+  of silently skipping them.
+- `evaluators/decision.py` marks invalid blocks, missing/unparseable choices
+  and out-of-enum choices as `uncertain` with `correct: null`; accuracy is
+  computed over decidable records, while `wrong` and `uncertain` counts remain
+  visible. `evaluators/report.py` and CLI JSON output include
+  `parse_diagnostics` and decision uncertainty.
+- Tests: `tests/test_parser_diagnostics.py` adds 12 parser-specific cases;
+  full suite is 305 passed. `ruff check` and `ruff format --check` pass.
+
 ### Added — Candidate decision sample contract and offline decision accuracy (R13)
 
 - `schema/sample.schema.json`: optional `decision` block (`decision_type`

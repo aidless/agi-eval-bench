@@ -16,11 +16,11 @@ from .adapters import load_external_jsonl
 from .audit import audit_dataset
 from .cost import PriceTable
 from .demo import DEMO_PRICE, build_demo_outputs
-from .loader import load_jsonl
+from .loader import load_jsonl_with_diagnostics
 from .metadata import reproducibility_metadata
 from .registry import load_registry
 from .report import evaluate_offline, write_json_report
-from .runs import load_runs_jsonl
+from .runs import load_runs_with_diagnostics
 
 
 def _build_price(args: argparse.Namespace) -> PriceTable | None:
@@ -117,9 +117,22 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> int:
     args = parse_args()
-    samples = load_jsonl(args.samples)
+    sample_load = load_jsonl_with_diagnostics(args.samples)
+    samples = sample_load.samples
     registry = load_registry(args.registry)
-    repeated_runs = load_runs_jsonl(args.runs) if args.runs is not None else None
+    run_load = (
+        load_runs_with_diagnostics(
+            args.runs,
+            expected_sample_ids={sample.sample_id for sample in samples},
+        )
+        if args.runs is not None
+        else None
+    )
+    repeated_runs = run_load.grouped if run_load is not None else None
+    parse_diagnostics = {
+        "samples": sample_load.report,
+        "runs": run_load.report if run_load is not None else None,
+    }
     price = DEMO_PRICE if args.demo else _build_price(args)
 
     # Offline dry run: answers and traces are placeholders; graders plug in real
@@ -137,6 +150,7 @@ def main() -> int:
             k=args.k,
             model_version=args.model_version,
             vcs_commit=args.vcs_commit,
+            parse_diagnostics=parse_diagnostics,
         )
     else:
         answers = {sample.sample_id: "" for sample in samples}
@@ -148,6 +162,7 @@ def main() -> int:
             k=args.k,
             model_version=args.model_version,
             vcs_commit=args.vcs_commit,
+            parse_diagnostics=parse_diagnostics,
         )
     write_json_report(summary, args.out)
     payload = {
@@ -162,6 +177,7 @@ def main() -> int:
     }
     if repeated_runs is not None:
         payload["reliability"] = summary.reliability
+    payload["parse_diagnostics"] = parse_diagnostics
     if args.audit_out is not None:
         external_items = (
             load_external_jsonl(args.external_benchmark)

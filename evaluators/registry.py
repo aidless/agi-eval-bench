@@ -8,11 +8,19 @@ to, without redistributing their questions.
 
 from __future__ import annotations
 
-import json
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+from .parsing import (
+    DUPLICATE_ID,
+    EvaluationParseError,
+    classify_validation_message,
+    first_field_path,
+    make_validation_error,
+    parse_jsonl_file,
+)
 
 ALLOWED_LICENSES = {
     "MIT",
@@ -127,18 +135,36 @@ def _validate_record(item: Any, index: int) -> BenchmarkRecord:
     )
 
 
-def load_registry(path: Path) -> list[BenchmarkRecord]:
-    if not path.exists():
-        raise FileNotFoundError(path)
+def load_registry(path: Path | str) -> list[BenchmarkRecord]:
+    source = Path(path)
+    rows = parse_jsonl_file(source)
     records: list[BenchmarkRecord] = []
     seen: set[str] = set()
-    for index, line in enumerate(path.read_text(encoding="utf-8").splitlines()):
-        if not line.strip():
-            continue
-        row = json.loads(line)
-        record = _validate_record(row, index)
+    for index, row in enumerate(rows):
+        try:
+            record = _validate_record(row, index)
+        except EvaluationParseError:
+            raise
+        except ValueError as exc:
+            message = str(exc)
+            raise make_validation_error(
+                classify_validation_message(message),
+                message,
+                file_path=source,
+                line_number=index + 1,
+                field_path=first_field_path(message),
+                raw_excerpt=str(row)[:500],
+            ) from exc
         if record.key in seen:
-            raise ValueError(f"duplicate registry key: {record.key}")
+            raise make_validation_error(
+                DUPLICATE_ID,
+                f"duplicate registry key: {record.key}",
+                file_path=source,
+                line_number=index + 1,
+                field_path="key",
+                sample_id=record.key,
+                raw_excerpt=str(row)[:500],
+            )
         seen.add(record.key)
         records.append(record)
     return records

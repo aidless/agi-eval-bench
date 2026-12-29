@@ -13,7 +13,7 @@
 - 决策块非法、候选缺失/类型错误、选项越界不再直接写成 `correct=false`，而是标记为 `status="uncertain"`、`correct=null`；准确率只按可判定样本计算，同时保留 `wrong` 与 `uncertain` 计数。
 - CLI 报告新增 `parse_diagnostics`，报告 JSON 可直接看到 `parse_success`、`parse_failure`、`skipped_blank_lines`、`validation_failure` 和逐条 issue。
 - 文件名/路径关键词只提供低置信度线索：`filename_keyword_clue()` 明确返回 `violation=false`、`status="uncertain"`，不能单独作为违规证据。
-- 新增 12 个解析器专项测试；全量测试从基线 **285 passed** 变为 **297 passed**。
+- 新增 12 个解析器专项测试；全量测试从基线 **285 passed** 变为 **297 passed**（该数值为 2026-12-26 优化当时的快照；2026-12-29 当前实测为 **309 passed**）。
 
 ## 2. 仓库核验与问题清单
 
@@ -207,7 +207,7 @@ pytest -q
 
 ```text
 ........................................................................ [100%]
-297 passed
+297 passed   # 2026-12-26 快照；2026-12-29 当前全量 309 passed
 ```
 
 ```bash

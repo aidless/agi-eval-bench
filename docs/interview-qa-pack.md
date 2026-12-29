@@ -162,7 +162,7 @@ AS1Bench 面向 Agent 的**局部决策**做基准：
 
 ## 附：本仓库关键事实速查
 
-- 本地 HEAD：`c45df1c`；**305 项 pytest** 通过（离线覆盖率 **97%**（branch 口径，当前套件实测））；ruff check / format 通过；
+- 本地 HEAD：`c45df1c`；**308 项 pytest** 通过（离线覆盖率 **97%**（branch 口径，当前套件实测））；ruff check / format 通过；
 - 样本 72 条、8 领域；难度 22 / 28 / 22；答案类型 49 / 10 / 7 / 6；
 - 外部基准注册表 12 条元数据；
 - 成本模块：token 计价 + `cost_per_correct` + 三项预留扩展成本字段；

@@ -25,7 +25,7 @@
 - **已有能力**：`pyproject.toml` 配置了 coverage 运行与报告（`branch = true`、`show_missing = true`）；`mypy` 声明在 `[project.optional-dependencies] dev` 中；CI test job 通过 `pytest -q --cov=evaluators --cov-report=term` 生成离线覆盖率报告。
 - **诚实边界**：当前 CI 只有 lint job（`ruff check`、`ruff format --check`）和 test job（pytest + pytest-cov）；**mypy 未配置为 CI 步骤**。本轮复核本机未安装 mypy，无法验证 `mypy evaluators` 全量通过，因此不强行把 mypy 加入 CI；覆盖率目前只输出报告，`pyproject.toml` 未设置 `fail_under` 硬性下限阈值。
 - **优化动作（计划）**：先在本地让 `mypy evaluators` 全量通过并补齐类型标注；再评估是否把 mypy 加入 CI、是否给关键模块设置覆盖率下限阈值；阈值选取需以现有测试覆盖基线为依据，不为达标而弱化测试断言。
-- **对应测试 / 证据**：`.github/workflows/ci.yml` 的 lint 与 test job；`pyproject.toml` 的 `[tool.coverage]` 与 `[tool.mypy]` 段；现有 pytest 套件（305 项）作为覆盖率统计对象。
+- **对应测试 / 证据**：`.github/workflows/ci.yml` 的 lint 与 test job；`pyproject.toml` 的 `[tool.coverage]` 与 `[tool.mypy]` 段；现有 pytest 套件（308 项）作为覆盖率统计对象。
 - **面试表述**：“类型检查和覆盖率是可选 dev 门禁；当前 CI 拦截 ruff 与 pytest，mypy 是本地可选步骤，是否进 CI 是一个基于覆盖率基线和类型标注完整度的工程决策，我不会把它说成已经在 CI 中强制。”
 
 ### R2 README / CLI 演示命令与文档口径一致性
@@ -64,10 +64,10 @@
 
 ### R6 重复跑记录 schema 校验与可靠性小样本提示
 
-- **已有能力**：`runs.py` 的 `validate_run_record` / `validate_run_fields` 校验 sample id（含 `id` 别名）、`passed` 布尔、`run` 正整数序号、token 与 `elapsed_ms` 非负数值、`trajectory` 列表类型；`reliability.py` 汇总 pass@1、pass@k、stable@k 与无偏 pass@k 估计器，并在 `aggregate` 输出中附加确定性的 `sample_size_note`（`runs` / `small_sample` / `threshold` / `note`，阈值 30；空数据集同样返回 runs = 0 的提示）；`stats.py` 输出 pass rate、Wilson 置信区间、跨模型对比汇总与样本量提示。`schema/run_record.schema.json`（JSON Schema draft 2020-12）作为纯契约文档描述同一套字段规则；运行时校验仍为 `runs.py` 内的纯 Python 逻辑，仓库不引入 jsonschema 或任何第三方校验依赖。
+- **已有能力**：`runs.py` 的 `validate_run_record` / `validate_run_fields` 校验 sample id（含 `id` 别名）、`passed` 布尔、`run` 正整数序号、token 与 `elapsed_ms` 非负数值、`trajectory` 列表类型；`reliability.py` 汇总 pass@1、pass@k、stable@k 与无偏 pass@k 估计器，并在 `aggregate` 输出中附加确定性的 `sample_size_note`（`runs` / `small_sample` / `threshold` / `note`，阈值 30；空数据集同样返回 runs = 0 的提示）与 `runs_per_sample_range`（min/max 每个样本的重复次数）；`stats.py` 输出 pass rate、Wilson 置信区间、跨模型对比汇总与样本量提示；报告 `metadata.interval_reading`（`INTERVAL_READING_RULE`）固定写入区间解读规则：离线描述性估计、不是生产稳定性、需与样本量提示一起读、小样本/区间重叠时不下对比结论。`schema/run_record.schema.json`（JSON Schema draft 2020-12）作为纯契约文档描述同一套字段规则；运行时校验仍为 `runs.py` 内的纯 Python 逻辑，仓库不引入 jsonschema 或任何第三方校验依赖。
 - **诚实边界**：置信区间是离线描述性估计，不代表线上稳定性；重复跑记录依赖调用方提供本地 JSONL，仓库内不附带真实模型的多次运行结果；schema 文件只做字段形状契约说明，不参与运行时校验；schema 校验只检查字段类型与存在性，不校验业务语义完备性。
-- **优化动作（计划）**：补充不同 run 数下稳定性指标的离线测试；区间宽度解读规则写入报告元数据说明；如后续需要，可把 schema 文档与 Python 校验规则再做一次双向一致性核对；不把 schema 文件接入运行时校验器。
-- **对应测试 / 证据**：`tests/test_runs.py` schema 属性键与 `_NUMERIC_KEYS` 一致性、布尔 `passed`、`run` minimum 1、`trajectory` 数组及字段类型拒绝用例；`tests/test_reliability.py` 空 runs、低于 30、达到 / 超过 30 的样本量提示与既有指标不变用例；`tests/test_stats.py`；`evaluators/runs.py`、`evaluators/reliability.py`、`evaluators/stats.py`、`schema/run_record.schema.json`。
+- **优化动作（已落地/计划）**：不同 run 数下稳定性指标的离线测试（含每样本重复次数范围）已补；区间宽度解读规则已写入报告元数据 `interval_reading`；下一步是 schema 文档与 Python 校验规则的双向一致性核对；不把 schema 文件接入运行时校验器。
+- **对应测试 / 证据**：`tests/test_runs.py` schema 属性键与 `_NUMERIC_KEYS` 一致性、布尔 `passed`、`run` minimum 1、`trajectory` 数组及字段类型拒绝用例；`tests/test_reliability.py` 空 runs、低于 30、达到 / 超过 30 的样本量提示、每样本重复次数范围与既有指标不变用例；`tests/test_metadata.py` interval_reading 规则用例；`tests/test_stats.py`；`evaluators/runs.py`、`evaluators/reliability.py`、`evaluators/stats.py`、`schema/run_record.schema.json`。
 - **面试表述**：“可靠性指标建立在本地重复跑记录上；记录先过类型 schema 校验，汇总结果固定附带样本量提示，Wilson 区间只是离线参考，不被解读为生产稳定性结论；schema 文件是契约文档，运行时仍是纯 Python 校验。”
 
 ### R12 离线 held-out 分组报告（已落地；模拟器与行为审计仍为计划）
@@ -139,6 +139,6 @@
 ## 现状核对基线（本地离线运行）
 
 - 样本：72 条；难度 easy 22、medium 28、hard 22；答案类型 rubric 49、exact_match 10、environment_state 7、trajectory 6。
-- 测试：305 项 pytest（本地离线覆盖率 97%（branch 口径，当前套件实测））；门禁另含 `ruff check .` 与 `ruff format --check .`。
+- 测试：308 项 pytest（本地离线覆盖率 97%（branch 口径，当前套件实测））；门禁另含 `ruff check .` 与 `ruff format --check .`。
 - CI：lint job 运行 ruff lint / format；test job 安装 dev extras 后运行 pytest 与 pytest-cov 离线覆盖率；mypy 为 dev extras 中的本地可选类型检查，未进入 CI 步骤。
 - 上述数字以本地仓库当前提交的实测结果为准；路线条目在落地后应回到本节更新对应基线。

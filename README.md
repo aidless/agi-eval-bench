@@ -36,7 +36,7 @@ data/samples.jsonl ──► loader.py（枚举/字段校验，Sample 记录）
 - **可靠性与成本**（`evaluators/reliability.py`、`evaluators/cost.py`）：pass@1 / pass@k / stable@k、无偏 pass@k 估计器、失败恢复、重复工具调用、token/耗时汇总，以及按输入/输出单价计算的总成本与每元正确成本；重复跑记录由 `evaluators/runs.py` 从本地 JSONL 分组加载，字段契约见 `schema/run_record.schema.json`（文档化 Schema，运行时仍为纯 Python 校验）；可靠性聚合附带小样本提示。
 - **离线统计**（`evaluators/stats.py`）：pass rate、Wilson 置信区间、跨模型对比汇总与样本量提示；纯 stdlib、确定性、无随机采样，区间仅作为本地离线描述性估计。
 - **归一化转换**（`transforms/normalize.py`、`evaluators/textnorm.py`）：文本、数字、列表规范化与确定性 token 重叠工具。
-- **JSON Schema**（`schema/sample.schema.json`）描述样本结构；`tests/` 共 **305 项 pytest**（本地实测；离线覆盖率 **97%**（branch 口径），同一套件在 ASCII 路径副本上测得），覆盖 loader、registry、rubric、grading、轨迹、报告（含追溯索引与解析诊断）、CLI 端到端与参数一致性、审计、可靠性、成本（含预留扩展字段）、离线统计、沙箱边界与适配器契约、多模态夹具、schema 一致性与解析器专项错误分类。CI 的 lint job 运行 `ruff check` 与 `ruff format --check`；test job 安装 dev extras 后运行 pytest 与 pytest-cov 离线覆盖率；`mypy` 属于 dev extras 中的本地可选类型检查，未配置为 CI 步骤。
+- **JSON Schema**（`schema/sample.schema.json`）描述样本结构；`tests/` 共 **308 项 pytest**（本地实测；离线覆盖率 **97%**（branch 口径），同一套件在 ASCII 路径副本上测得），覆盖 loader、registry、rubric、grading、轨迹、报告（含追溯索引与解析诊断）、CLI 端到端与参数一致性、审计、可靠性、成本（含预留扩展字段）、离线统计、沙箱边界与适配器契约、多模态夹具、schema 一致性与解析器专项错误分类。CI 的 lint job 运行 `ruff check` 与 `ruff format --check`；test job 安装 dev extras 后运行 pytest 与 pytest-cov 离线覆盖率；`mypy` 属于 dev extras 中的本地可选类型检查，未配置为 CI 步骤。
 
 ## 目录
 

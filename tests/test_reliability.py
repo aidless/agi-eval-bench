@@ -143,3 +143,19 @@ def test_none_numeric_fields_default_to_zero_without_crashing() -> None:
     summary = summarize_runs("S-RELIABILITY-6", runs)
     assert summary.total_tokens == 0
     assert summary.elapsed_ms is None
+
+
+def test_aggregate_reports_runs_per_sample_range() -> None:
+    rows = []
+    for idx, times in enumerate((2, 5)):
+        runs = [{"passed": True} for _ in range(times)]
+        rows.append(summarize_runs(f"S-RANGE-{idx}", runs))
+    payload = aggregate(rows)
+    assert payload["runs"] == 7
+    assert payload["runs_per_sample_range"] == {"min": 2, "max": 5}
+    assert payload["sample_size_note"]["runs"] == 7
+
+
+def test_aggregate_empty_has_no_runs_range() -> None:
+    payload = aggregate([])
+    assert payload == {"samples": 0, "sample_size_note": {"runs": 0, "small_sample": True, "threshold": 30, "note": payload["sample_size_note"]["note"]}}

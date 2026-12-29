@@ -200,6 +200,10 @@ def aggregate(summaries: Iterable[ReliabilitySummary]) -> dict[str, Any]:
         "samples": len(rows),
         "runs": total_runs,
         "sample_size_note": sample_size_note(total_runs),
+        "runs_per_sample_range": {
+            "min": min(row.runs for row in rows),
+            "max": max(row.runs for row in rows),
+        },
         "pass_at_1_average": sum(row.pass_at_1 or 0.0 for row in rows) / len(rows),
         "pass_at_k_average": sum(row.pass_at_k or 0.0 for row in rows) / len(rows),
         "stable_at_k_average": sum(row.stable_at_k or 0.0 for row in rows) / len(rows),

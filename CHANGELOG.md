@@ -24,7 +24,7 @@ semantic versioning.
   visible. `evaluators/report.py` and CLI JSON output include
   `parse_diagnostics` and decision uncertainty.
 - Tests: `tests/test_parser_diagnostics.py` adds 12 parser-specific cases;
-  full suite is 305 passed. `ruff check` and `ruff format --check` pass.
+  full suite is 308 passed. `ruff check` and `ruff format --check` pass.
 
 ### Added — Candidate decision sample contract and offline decision accuracy (R13)
 

@@ -29,6 +29,17 @@ LICENSE = "CC-BY-4.0"
 # explicit and keeps regeneration reproducible.
 RANDOM_SEED = 20261217
 
+# How to read the Wilson confidence intervals attached to offline reports.
+# Kept as metadata (not a claim about runtime stability): intervals are local
+# descriptive estimates computed from repeated run records, not production
+# guarantees and not comparable across different sampling units.
+INTERVAL_READING_RULE = (
+    "Wilson intervals are descriptive offline estimates over repeated run records; "
+    "do not read them as production stability. Compare two models only when the "
+    "runs <= sample_size_note threshold, report the interval next to the point "
+    "estimate, and treat overlapping or small-sample intervals as inconclusive."
+)
+
 
 def reproducibility_metadata(
     model_version: str | None = None,
@@ -49,6 +60,7 @@ def reproducibility_metadata(
         "seed": RANDOM_SEED,
         "model_version": model_version,
         "vcs_commit": vcs_commit,
+        "interval_reading": INTERVAL_READING_RULE,
     }
 
 

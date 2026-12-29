@@ -7,6 +7,7 @@ from pathlib import Path
 from evaluators.loader import load_jsonl
 from evaluators.metadata import (
     APP_VERSION,
+    INTERVAL_READING_RULE,
     RANDOM_SEED,
     SAMPLE_SET_VERSION,
     reproducibility_metadata,
@@ -28,6 +29,7 @@ def test_metadata_block_has_expected_keys_and_types() -> None:
         "seed": RANDOM_SEED,
         "model_version": None,
         "vcs_commit": None,
+        "interval_reading": INTERVAL_READING_RULE,
     }
     assert isinstance(meta["seed"], int)
     assert RANDOM_SEED >= 0
@@ -59,3 +61,12 @@ def test_samples_record_version_and_generation_seed() -> None:
     for sample in samples:
         assert sample.version == SAMPLE_SET_VERSION
         assert sample.metadata["generation_seed"] == RANDOM_SEED
+
+
+
+def test_interval_reading_rule_is_attached_to_reports() -> None:
+    assert "descriptive offline estimate" in INTERVAL_READING_RULE
+    assert "not read them as production stability" in INTERVAL_READING_RULE
+    assert "sample_size_note" in INTERVAL_READING_RULE
+    meta = reproducibility_metadata()
+    assert meta["interval_reading"] == INTERVAL_READING_RULE

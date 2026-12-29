@@ -158,4 +158,9 @@ def test_aggregate_reports_runs_per_sample_range() -> None:
 
 def test_aggregate_empty_has_no_runs_range() -> None:
     payload = aggregate([])
-    assert payload == {"samples": 0, "sample_size_note": {"runs": 0, "small_sample": True, "threshold": 30, "note": payload["sample_size_note"]["note"]}}
+    assert payload["samples"] == 0
+    assert "runs_per_sample_range" not in payload
+    note = payload["sample_size_note"]
+    assert note["runs"] == 0
+    assert note["small_sample"] is True
+    assert note["threshold"] == 30

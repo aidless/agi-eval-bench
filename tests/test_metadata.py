@@ -63,7 +63,6 @@ def test_samples_record_version_and_generation_seed() -> None:
         assert sample.metadata["generation_seed"] == RANDOM_SEED
 
 
-
 def test_interval_reading_rule_is_attached_to_reports() -> None:
     assert "descriptive offline estimate" in INTERVAL_READING_RULE
     assert "not read them as production stability" in INTERVAL_READING_RULE
